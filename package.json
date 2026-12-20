@@ -1,0 +1,65 @@
+{
+  "name": "crypto-graphql-api",
+  "version": "0.1.0",
+  "description": "Typed GraphQL Yoga API for Hyperliquid perpetuals and live crypto market data across 10 exchanges (prices, spreads, L2 order books, candles, funding, and SSE subscriptions). No API keys needed.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/cli.js",
+    "smoke": "npm run build && node dist/smoke.js"
+  },
+  "keywords": [
+    "graphql",
+    "graphql-yoga",
+    "hyperliquid",
+    "crypto",
+    "market-data",
+    "orderbook",
+    "funding-rate",
+    "typescript",
+    "nodejs",
+    "sse",
+    "websocket",
+    "binance",
+    "bybit",
+    "okx",
+    "coinbase",
+    "kraken"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@siebly/htx-api": "^1.1.0",
+    "@siebly/hyperliquid-api": "^1.0.5",
+    "@siebly/kraken-api": "^1.2.0",
+    "binance": "^3.7.0",
+    "bitget-api": "^3.3.0",
+    "bybit-api": "^4.9.0",
+    "coinbase-api": "^1.4.0",
+    "gateio-api": "^1.7.0",
+    "graphql": "^16.10.0",
+    "graphql-yoga": "^5.13.4",
+    "kucoin-api": "^2.7.0",
+    "okx-api": "^3.2.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harbourlark/crypto-graphql-api.git"
+  },
+  "homepage": "https://github.com/harbourlark/crypto-graphql-api#readme",
+  "bugs": {
+    "url": "https://github.com/harbourlark/crypto-graphql-api/issues"
+  }
+}
