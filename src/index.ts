@@ -1,4 +1,15 @@
 export {
+  computeOrderBookImbalance,
+  summariseCrossExchangeSpread,
+  rankHyperliquidFundingExtremes,
+  summariseCandles,
+  type CandleSummary,
+  type CrossExchangeSpreadSummary,
+  type FundingExtremesRanking,
+  type OrderBookImbalance,
+  type VenueLatencyStats,
+} from './analytics.js';
+export {
   createCryptoGraphqlServer,
   type CryptoGraphqlServer,
   type CryptoGraphqlServerOptions,
@@ -33,6 +44,7 @@ export {
   validateCoinList,
   validateIntegerRange,
   validateCandleInterval,
+  validateAnalyticsInterval,
   validateEvmAddress,
 } from './validation.js';
 export { parseCliArgs, runCli, HELP_TEXT, type CliConfig } from './cli.js';

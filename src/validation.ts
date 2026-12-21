@@ -22,6 +22,7 @@ const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 export const MAX_COINS = 50;
 export const DEPTH_RANGE = { min: 1, max: 50 } as const;
 export const CANDLE_LIMIT_RANGE = { min: 1, max: 500 } as const;
+export const FUNDING_LIMIT_RANGE = { min: 1, max: 50 } as const;
 
 export const GRAPHQL_INTERVALS = {
   M1: '1m',
@@ -130,4 +131,19 @@ export function validateEvmAddress(raw: string): string {
     throw new ValidationError('Address must be a 42-character 0x EVM address.');
   }
   return cleaned;
+}
+
+/**
+ * Validates the String interval argument of analytics queries. Accepts the
+ * GraphQL interval names (M1, M5, M15, H1, H4, D1), case-insensitively, and
+ * returns the canonical upper-case name.
+ */
+export function validateAnalyticsInterval(raw: string): GraphqlInterval {
+  const value = raw.trim().toUpperCase();
+  if (!isGraphqlInterval(value)) {
+    throw new ValidationError(
+      `Unsupported interval "${raw}". Supported intervals: ${Object.keys(GRAPHQL_INTERVALS).join(', ')}.`,
+    );
+  }
+  return value;
 }

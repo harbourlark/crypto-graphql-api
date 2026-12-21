@@ -1,6 +1,6 @@
 {
   "name": "crypto-graphql-api",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Typed GraphQL Yoga API for Hyperliquid perpetuals and live crypto market data across 10 exchanges (prices, spreads, L2 order books, candles, funding, vaults and SSE subscriptions), powered by the Siebly TypeScript SDKs. No API keys needed.",
   "author": "harbourlark",
   "type": "module",
@@ -15,14 +15,19 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./analytics": {
+      "types": "./dist/analytics.d.ts",
+      "import": "./dist/analytics.js"
+    }
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run typecheck && npm run build",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test",
     "start": "node dist/cli.js",
-    "smoke": "npm run build && node dist/smoke.js"
+    "smoke": "npm run build && node dist/smoke.js",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "keywords": [
     "graphql",

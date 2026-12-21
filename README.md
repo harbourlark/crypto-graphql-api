@@ -8,12 +8,13 @@
 
 Typed [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) API for Hyperliquid perpetuals and real-time crypto market data across 10 exchanges, built in strict TypeScript on the [Siebly](https://siebly.io) exchange SDKs.
 
-One GraphQL endpoint gives you the Hyperliquid API, the Binance API and eight more crypto exchange APIs side by side: prices, spreads, L2 order books, OHLCV candles, funding rates, read-only Hyperliquid vault and account lookups, and live Server-Sent Events (SSE) subscriptions. No API keys are required.
+One GraphQL endpoint gives you the Hyperliquid API, the Binance API and eight more crypto exchange APIs side by side: prices, spreads, L2 order books, OHLCV candles, funding rates, read-only Hyperliquid vault and account lookups, market analytics, and live Server-Sent Events (SSE) subscriptions. No API keys are required.
 
 ## Features
 
 - **Cross-exchange price comparison** (`comparePrices`) across all 10 exchanges in parallel, with best bid, best ask, per-exchange spread in basis points, latency and cross-exchange spread.
 - **Normalised L2 order books** (`orderbook`) with bid/ask levels, spread in bps and top-N USD depth.
+- **Market analytics queries** (`spreadAnalytics`, `orderbookAnalytics`, `hyperliquidFundingRankings`, `hyperliquidCandleAnalytics`) computed by pure, zero-network helpers that are also published as the `crypto-graphql-api/analytics` subpath.
 - **Hyperliquid perpetuals** (`hyperliquidPerps`, `hyperliquidCandles`, `hyperliquidAccount`): mark and oracle prices, hourly and annualised funding, open interest, 24h volume, candles and read-only vault or wallet margin and positions.
 - **Live SSE subscriptions** (`subscription { hyperliquidMid }`) backed by `@siebly/hyperliquid-api` WebSockets, torn down automatically when the client disconnects.
 - **Lazy client cache**: one public Siebly REST client per exchange, created on first use and reused by every later request.
@@ -83,6 +84,12 @@ Open `http://127.0.0.1:4000/graphql` to explore the schema in GraphiQL, or run t
 npm run smoke
 ```
 
+Run the zero-network unit tests (analytics helpers and GraphQL schema validation):
+
+```bash
+npm test
+```
+
 ## CLI Options
 
 ```
@@ -129,6 +136,39 @@ const hyperliquid = getHyperliquidClient();
 
 `getPublicClient`, `getHyperliquidClient`, `publicClientCacheSize` and `clearClientCache` are exported from `clients.ts`. `ValidationError` and every validator are exported from `validation.ts`.
 
+### Analytics subpath
+
+The pure analytics helpers have no network access and work on the normalised types returned by this package, so you can reuse them in your own code:
+
+```ts
+import { fetchOrderBook, comparePrices, fetchHyperliquidPerps } from 'crypto-graphql-api';
+import {
+  computeOrderBookImbalance,
+  summariseCrossExchangeSpread,
+  rankHyperliquidFundingExtremes,
+  summariseCandles,
+} from 'crypto-graphql-api/analytics';
+
+const book = await fetchOrderBook('binance', 'BTC', 20);
+const depth = computeOrderBookImbalance(book);
+console.log(depth.imbalance, depth.bidAskDepthRatio, depth.midPrice, depth.spreadBps);
+
+const spread = summariseCrossExchangeSpread(await comparePrices('ETH'));
+console.log(spread.bestBidVenue, spread.bestAskVenue, spread.crossVenueSpreadBps, spread.latency);
+
+const ranking = rankHyperliquidFundingExtremes(await fetchHyperliquidPerps([]), 5);
+console.log(ranking.topPositive.map((p) => [p.coin, p.fundingAprPercent]));
+```
+
+| Helper | Input | Output |
+| --- | --- | --- |
+| `computeOrderBookImbalance(book, levels?)` | `NormalizedOrderBook` | Bid and ask USD depth, bid/ask depth ratio, signed imbalance in [-1, 1], mid price, spread in bps, micro-price |
+| `summariseCrossExchangeSpread(comparison)` | `ComparePricesResult` | Best bid venue, best ask venue, cross-venue spread in bps, median mid, venue count, latency stats |
+| `rankHyperliquidFundingExtremes(perps, topN?)` | `HyperliquidPerp[]` | Top positive and top negative funding coins with hourly and annualised % rates and open interest |
+| `summariseCandles(candles)` | `Candle[]` | Open, high, low, close, period return %, VWAP, total volume, range % |
+
+The same helpers are also exported from the package root.
+
 ## GraphQL Schema
 
 ```graphql
@@ -139,6 +179,10 @@ type Query {
   hyperliquidPerps(coins: [String!]): [HyperliquidPerp!]!
   hyperliquidCandles(coin: String!, interval: CandleInterval = H1, limit: Int = 24): [Candle!]!
   hyperliquidAccount(address: String!): HyperliquidAccount!
+  spreadAnalytics(symbol: String!, exchanges: [ExchangeId!]): CrossExchangeSpreadSummary!
+  orderbookAnalytics(exchange: ExchangeId!, symbol: String!, depth: Int = 10): OrderBookImbalance!
+  hyperliquidFundingRankings(limit: Int = 5): FundingExtremesRanking!
+  hyperliquidCandleAnalytics(coin: String!, interval: String = "H1", limit: Int = 24): CandleAnalytics!
 }
 
 type Subscription {
@@ -146,7 +190,7 @@ type Subscription {
 }
 ```
 
-Validation limits: symbols and coins are 1 to 16 alphanumeric characters (`BTC`, `btc-usdt` and `BTC-PERP` all normalise to `BTC`), up to 50 coins per request, `depth` 1 to 50, candle `limit` 1 to 500, intervals `M1 M5 M15 H1 H4 D1`, and addresses must be 42-character 0x EVM addresses. Duplicate exchanges and coins are removed.
+Validation limits: symbols and coins are 1 to 16 alphanumeric characters (`BTC`, `btc-usdt` and `BTC-PERP` all normalise to `BTC`), up to 50 coins per request, `depth` 1 to 50, candle `limit` 1 to 500, intervals `M1 M5 M15 H1 H4 D1` (the `hyperliquidCandleAnalytics` String interval also accepts lower case, such as `h1`), funding rankings `limit` 1 to 50, and addresses must be 42-character 0x EVM addresses. Duplicate exchanges and coins are removed.
 
 ## Example Queries
 
@@ -229,6 +273,57 @@ curl -N -X POST http://127.0.0.1:4000/graphql \
   -d '{"query":"subscription { hyperliquidMid(coins: [\"BTC\", \"ETH\"]) { coin mid updatedAt } }"}'
 ```
 
+### Analytics queries
+
+```graphql
+query Analytics {
+  spreadAnalytics(symbol: "BTC") {
+    venueCount
+    bestBidVenue
+    bestBidPrice
+    bestAskVenue
+    bestAskPrice
+    crossVenueSpreadBps
+    medianMidPrice
+    latency { minMs maxMs averageMs medianMs }
+    fastestVenue
+    errors { exchange message }
+  }
+  orderbookAnalytics(exchange: hyperliquid, symbol: "ETH", depth: 10) {
+    levelsUsed
+    bidDepthUsd
+    askDepthUsd
+    bidAskDepthRatio
+    imbalance
+    midPrice
+    spreadBps
+    microPrice
+  }
+  hyperliquidFundingRankings(limit: 3) {
+    totalMarkets
+    averageFundingAprPercent
+    topPositive { coin fundingRateHourly fundingAprPercent openInterestUsd }
+    topNegative { coin fundingRateHourly fundingAprPercent openInterestUsd }
+  }
+  hyperliquidCandleAnalytics(coin: "BTC", interval: "H1", limit: 24) {
+    count
+    open
+    high
+    low
+    close
+    returnPercent
+    vwap
+    totalVolume
+    rangePercent
+  }
+}
+```
+
+- `spreadAnalytics` compares top-of-book prices across the selected exchanges (all 10 by default). `crossVenueSpreadBps` is `((bestBidPrice - bestAskPrice) / bestAskPrice) * 10000`, so a positive value means the best bid on one venue is above the best ask on another. Venues that fail are listed under `errors`.
+- `orderbookAnalytics` summarises the top `depth` levels on each side of one venue's L2 book. `imbalance` is `(bidDepthUsd - askDepthUsd) / totalDepthUsd` and stays within [-1, 1].
+- `hyperliquidFundingRankings` ranks every listed Hyperliquid perpetual market by hourly funding and returns the top `limit` positive and negative coins.
+- `hyperliquidCandleAnalytics` summarises the latest `limit` Hyperliquid candles for one coin.
+
 ## Security
 
 This server only calls public, read-only endpoints and needs no credentials. If you extend it with authenticated resolvers or mutations:
@@ -237,6 +332,8 @@ This server only calls public, read-only endpoints and needs no credentials. If 
 - Grant each API key only the minimum permissions needed for the capabilities you use, and never enable withdrawals on server keys.
 - On Hyperliquid, use a dedicated API wallet (agent wallet) for signing rather than your main wallet private key.
 - Keep keys in environment variables or a secrets manager, never in the GraphQL schema, logs or source control.
+
+The analytics queries use the same public, read-only data, so they need no API keys either.
 
 See [SECURITY.md](./SECURITY.md) for reporting guidance.
 

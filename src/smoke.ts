@@ -10,7 +10,7 @@ import { ALL_EXCHANGES } from './types.js';
 
 const HLP_VAULT = '0xdfc24b077bc1425ad1dea75bcb6f8158e10df303';
 const CLI_PATH = fileURLToPath(new URL('./cli.js', import.meta.url));
-const TOTAL = 15;
+const TOTAL = 20;
 
 interface GraphqlError {
   message: string;
@@ -230,6 +230,78 @@ async function run(): Promise<void> {
     assert(received && received.length === 2, 'Expected deduplicated BTC and ETH mids from SSE');
     pass('subscription hyperliquidMid', received.map((u) => `${u.coin}=${u.mid}`).join(', '));
 
+    // Analytics: cross-exchange spread summary
+    const spread = await gql<{
+      spreadAnalytics: {
+        venueCount: number;
+        bestBidVenue: string | null;
+        bestAskVenue: string | null;
+        crossVenueSpreadBps: number | null;
+        medianMidPrice: number | null;
+        latency: { minMs: number | null; maxMs: number | null; averageMs: number | null };
+      };
+    }>(
+      url,
+      '{ spreadAnalytics(symbol: "BTC") { venueCount bestBidVenue bestAskVenue crossVenueSpreadBps medianMidPrice latency { minMs maxMs averageMs } } }',
+    );
+    const sp = spread.spreadAnalytics;
+    assert(sp.venueCount === 10, `Expected 10 venues in spreadAnalytics, got ${sp.venueCount}`);
+    assert(sp.bestBidVenue && sp.bestAskVenue && sp.medianMidPrice !== null && sp.medianMidPrice > 0, 'spreadAnalytics must report venues and median mid');
+    assert(sp.crossVenueSpreadBps !== null && sp.latency.minMs !== null, 'spreadAnalytics must report spread and latency');
+    pass('spreadAnalytics(BTC)', `${sp.venueCount}/10 venues, best bid ${sp.bestBidVenue}, best ask ${sp.bestAskVenue}, cross-venue ${sp.crossVenueSpreadBps} bps, median mid=${sp.medianMidPrice}, latency ${sp.latency.minMs}-${sp.latency.maxMs} ms`);
+
+    // Analytics: order book imbalance
+    const oba = await gql<{
+      orderbookAnalytics: { levelsUsed: number; imbalance: number; bidAskDepthRatio: number | null; midPrice: number | null; spreadBps: number | null; totalDepthUsd: number };
+    }>(
+      url,
+      '{ orderbookAnalytics(exchange: hyperliquid, symbol: "ETH", depth: 10) { levelsUsed imbalance bidAskDepthRatio midPrice spreadBps totalDepthUsd } }',
+    );
+    const ob = oba.orderbookAnalytics;
+    assert(ob.levelsUsed === 10 && ob.totalDepthUsd > 0, 'orderbookAnalytics must use 10 levels with positive depth');
+    assert(ob.imbalance >= -1 && ob.imbalance <= 1, `imbalance out of [-1, 1]: ${ob.imbalance}`);
+    assert(ob.midPrice !== null && ob.midPrice > 0, 'orderbookAnalytics must report a mid price');
+    pass('orderbookAnalytics(hyperliquid, ETH, 10)', `imbalance=${ob.imbalance}, bid/ask ratio=${ob.bidAskDepthRatio}, mid=${ob.midPrice}, spread=${ob.spreadBps} bps, depth=${Math.round(ob.totalDepthUsd).toLocaleString('en-GB')}`);
+
+    // Analytics: Hyperliquid funding rankings across every listed market
+    interface FundingRow { coin: string; fundingRateHourly: number; fundingAprPercent: number; openInterestUsd: number }
+    const fr = await gql<{ hyperliquidFundingRankings: { totalMarkets: number; topPositive: FundingRow[]; topNegative: FundingRow[] } }>(
+      url,
+      '{ hyperliquidFundingRankings(limit: 3) { totalMarkets topPositive { coin fundingRateHourly fundingAprPercent openInterestUsd } topNegative { coin fundingRateHourly fundingAprPercent openInterestUsd } } }',
+    );
+    const ranking = fr.hyperliquidFundingRankings;
+    assert(ranking.totalMarkets > 20, `Expected many Hyperliquid markets, got ${ranking.totalMarkets}`);
+    assert(ranking.topPositive.length > 0 && ranking.topPositive.length <= 3, 'Expected 1 to 3 positive funding coins');
+    assert(ranking.topNegative.length <= 3, 'Expected at most 3 negative funding coins');
+    for (let i = 1; i < ranking.topPositive.length; i += 1) {
+      assert(ranking.topPositive[i - 1].fundingRateHourly >= ranking.topPositive[i].fundingRateHourly, 'topPositive must be sorted descending');
+    }
+    for (const row of ranking.topPositive) assert(row.fundingRateHourly > 0, 'topPositive rows must be positive');
+    for (const row of ranking.topNegative) assert(row.fundingRateHourly < 0, 'topNegative rows must be negative');
+    pass(
+      'hyperliquidFundingRankings(3)',
+      `${ranking.totalMarkets} markets, top positive ${ranking.topPositive.map((r) => `${r.coin}=${r.fundingAprPercent}% APR`).join(', ')}, top negative ${ranking.topNegative.map((r) => `${r.coin}=${r.fundingAprPercent}% APR`).join(', ') || 'none'}`,
+    );
+
+    // Analytics: Hyperliquid candle summary with lowercase String interval
+    const ca = await gql<{
+      hyperliquidCandleAnalytics: { coin: string; interval: string; count: number; open: number | null; high: number | null; low: number | null; close: number | null; returnPercent: number | null; vwap: number | null; totalVolume: number; rangePercent: number | null };
+    }>(
+      url,
+      '{ hyperliquidCandleAnalytics(coin: "BTC", interval: "h1", limit: 24) { coin interval count open high low close returnPercent vwap totalVolume rangePercent } }',
+    );
+    const cs = ca.hyperliquidCandleAnalytics;
+    assert(cs.count === 24 && cs.interval === 'H1', `Expected 24 H1 candles, got ${cs.count} ${cs.interval}`);
+    assert(cs.open !== null && cs.high !== null && cs.low !== null && cs.close !== null, 'candle analytics must report OHLC');
+    assert(cs.high >= cs.low && cs.vwap !== null && cs.vwap > 0 && cs.totalVolume > 0, 'candle analytics must report VWAP and volume');
+    pass('hyperliquidCandleAnalytics(BTC, "h1", 24)', `${cs.count} bars, O=${cs.open} H=${cs.high} L=${cs.low} C=${cs.close}, return=${cs.returnPercent}%, VWAP=${cs.vwap}, range=${cs.rangePercent}%`);
+
+    // Analytics helpers are importable from the crypto-graphql-api/analytics subpath
+    const subpath = (await import('crypto-graphql-api/analytics')) as Record<string, unknown>;
+    const helperNames = ['computeOrderBookImbalance', 'summariseCrossExchangeSpread', 'rankHyperliquidFundingExtremes', 'summariseCandles'];
+    for (const name of helperNames) assert(typeof subpath[name] === 'function', `Subpath must export ${name}`);
+    pass('crypto-graphql-api/analytics subpath', helperNames.join(', '));
+
     // Validation errors return BAD_USER_INPUT
     const badCases: Array<[string, string]> = [
       ['bad symbol', '{ comparePrices(symbol: "$$$") { symbol } }'],
@@ -237,6 +309,13 @@ async function run(): Promise<void> {
       ['depth 0', '{ orderbook(exchange: binance, symbol: "BTC", depth: 0) { market } }'],
       ['depth 51', '{ orderbook(exchange: okx, symbol: "BTC", depth: 51) { market } }'],
       ['candle limit 501', '{ hyperliquidCandles(coin: "BTC", limit: 501) { close } }'],
+      ['spreadAnalytics bad symbol', '{ spreadAnalytics(symbol: "$$") { venueCount } }'],
+      ['spreadAnalytics empty exchanges', '{ spreadAnalytics(symbol: "BTC", exchanges: []) { venueCount } }'],
+      ['orderbookAnalytics depth 0', '{ orderbookAnalytics(exchange: binance, symbol: "BTC", depth: 0) { imbalance } }'],
+      ['funding rankings limit 0', '{ hyperliquidFundingRankings(limit: 0) { totalMarkets } }'],
+      ['funding rankings limit 51', '{ hyperliquidFundingRankings(limit: 51) { totalMarkets } }'],
+      ['candle analytics bad interval', '{ hyperliquidCandleAnalytics(coin: "BTC", interval: "7h") { count } }'],
+      ['candle analytics limit 501', '{ hyperliquidCandleAnalytics(coin: "BTC", limit: 501) { count } }'],
       ['bad coin', '{ hyperliquidPerps(coins: ["BTC", "not a coin"]) { coin } }'],
       ['empty coins', '{ hyperliquidPerps(coins: []) { coin } }'],
       ['bad address', '{ hyperliquidAccount(address: "0x123") { address } }'],

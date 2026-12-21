@@ -1,5 +1,11 @@
 import { createSchema } from 'graphql-yoga';
 import {
+  computeOrderBookImbalance,
+  rankHyperliquidFundingExtremes,
+  summariseCandles,
+  summariseCrossExchangeSpread,
+} from './analytics.js';
+import {
   comparePrices,
   EXCHANGE_INFOS,
   fetchHyperliquidAccount,
@@ -11,6 +17,8 @@ import { streamHyperliquidMids } from './stream.js';
 import {
   CANDLE_LIMIT_RANGE,
   DEPTH_RANGE,
+  FUNDING_LIMIT_RANGE,
+  validateAnalyticsInterval,
   validateCandleInterval,
   validateCoinList,
   validateEvmAddress,
@@ -142,6 +150,77 @@ export const typeDefs = /* GraphQL */ `
     updatedAt: String!
   }
 
+  type VenueLatencyStats {
+    minMs: Float
+    maxMs: Float
+    averageMs: Float
+    medianMs: Float
+  }
+
+  type CrossExchangeSpreadSummary {
+    symbol: String!
+    venueCount: Int!
+    errorCount: Int!
+    bestBidVenue: ExchangeId
+    bestBidPrice: Float
+    bestAskVenue: ExchangeId
+    bestAskPrice: Float
+    crossVenueSpreadBps: Float
+    medianMidPrice: Float
+    lowestMidVenue: ExchangeId
+    highestMidVenue: ExchangeId
+    midDispersionBps: Float
+    averageVenueSpreadBps: Float
+    latency: VenueLatencyStats!
+    fastestVenue: ExchangeId
+    errors: [ExchangeError!]!
+    fetchedAt: String!
+  }
+
+  type OrderBookImbalance {
+    exchange: ExchangeId!
+    market: String!
+    symbol: String!
+    levelsUsed: Int!
+    bestBid: Float
+    bestAsk: Float
+    midPrice: Float
+    spreadBps: Float
+    bidDepthUsd: Float!
+    askDepthUsd: Float!
+    totalDepthUsd: Float!
+    bidAskDepthRatio: Float
+    imbalance: Float!
+    microPrice: Float
+  }
+
+  type FundingExtremesRanking {
+    limit: Int!
+    totalMarkets: Int!
+    topPositive: [HyperliquidPerp!]!
+    topNegative: [HyperliquidPerp!]!
+    averageFundingAprPercent: Float
+    totalOpenInterestUsd: Float!
+    totalDayVolumeUsd: Float!
+  }
+
+  type CandleAnalytics {
+    coin: String!
+    interval: String!
+    count: Int!
+    firstOpenTime: Float
+    lastCloseTime: Float
+    open: Float
+    high: Float
+    low: Float
+    close: Float
+    returnPercent: Float
+    vwap: Float
+    totalVolume: Float!
+    totalTrades: Int!
+    rangePercent: Float
+  }
+
   type Query {
     exchanges: [ExchangeInfo!]!
     comparePrices(symbol: String!, exchanges: [ExchangeId!]): ComparePricesResult!
@@ -149,6 +228,10 @@ export const typeDefs = /* GraphQL */ `
     hyperliquidPerps(coins: [String!]): [HyperliquidPerp!]!
     hyperliquidCandles(coin: String!, interval: CandleInterval = H1, limit: Int = 24): [Candle!]!
     hyperliquidAccount(address: String!): HyperliquidAccount!
+    spreadAnalytics(symbol: String!, exchanges: [ExchangeId!]): CrossExchangeSpreadSummary!
+    orderbookAnalytics(exchange: ExchangeId!, symbol: String!, depth: Int = 10): OrderBookImbalance!
+    hyperliquidFundingRankings(limit: Int = 5): FundingExtremesRanking!
+    hyperliquidCandleAnalytics(coin: String!, interval: String = "H1", limit: Int = 24): CandleAnalytics!
   }
 
   type Subscription {
@@ -187,6 +270,59 @@ export const schema = createSchema({
         ),
       hyperliquidAccount: (_parent, args: { address: string }) =>
         fetchHyperliquidAccount(validateEvmAddress(args.address)),
+      spreadAnalytics: async (
+        _parent,
+        args: { symbol: string; exchanges?: string[] | null },
+      ) => {
+        const comparison = await comparePrices(
+          validateSymbol(args.symbol),
+          validateExchangeList(args.exchanges),
+        );
+        return { ...summariseCrossExchangeSpread(comparison), errors: comparison.errors };
+      },
+      orderbookAnalytics: async (
+        _parent,
+        args: { exchange: string; symbol: string; depth?: number | null },
+      ) => {
+        const depth = validateIntegerRange(
+          args.depth ?? 10,
+          DEPTH_RANGE.min,
+          DEPTH_RANGE.max,
+          'depth',
+        );
+        const book = await fetchOrderBook(
+          validateExchangeId(args.exchange),
+          validateSymbol(args.symbol),
+          depth,
+        );
+        return computeOrderBookImbalance(book, depth);
+      },
+      hyperliquidFundingRankings: async (_parent, args: { limit?: number | null }) => {
+        const limit = validateIntegerRange(
+          args.limit ?? 5,
+          FUNDING_LIMIT_RANGE.min,
+          FUNDING_LIMIT_RANGE.max,
+          'limit',
+        );
+        // An empty coin list asks the adapter for every listed perpetual market.
+        const perps = await fetchHyperliquidPerps([]);
+        return rankHyperliquidFundingExtremes(perps, limit);
+      },
+      hyperliquidCandleAnalytics: async (
+        _parent,
+        args: { coin: string; interval?: string | null; limit?: number | null },
+      ) => {
+        const coin = validateSymbol(args.coin, 'coin');
+        const interval = validateAnalyticsInterval(args.interval ?? 'H1');
+        const limit = validateIntegerRange(
+          args.limit ?? 24,
+          CANDLE_LIMIT_RANGE.min,
+          CANDLE_LIMIT_RANGE.max,
+          'limit',
+        );
+        const candles = await fetchHyperliquidCandles(coin, validateCandleInterval(interval), limit);
+        return { coin, interval, ...summariseCandles(candles) };
+      },
     },
     Subscription: {
       hyperliquidMid: {
