@@ -1,6 +1,5 @@
 # crypto-graphql-api
 
-[![npm version](https://img.shields.io/npm/v/crypto-graphql-api.svg)](https://www.npmjs.com/package/crypto-graphql-api)
 [![CI](https://github.com/harbourlark/crypto-graphql-api/actions/workflows/ci.yml/badge.svg)](https://github.com/harbourlark/crypto-graphql-api/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)](./tsconfig.json)
