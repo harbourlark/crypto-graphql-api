@@ -1,33 +1,70 @@
 # crypto-graphql-api
 
+[![npm version](https://img.shields.io/npm/v/crypto-graphql-api.svg)](https://www.npmjs.com/package/crypto-graphql-api)
+[![CI](https://github.com/harbourlark/crypto-graphql-api/actions/workflows/ci.yml/badge.svg)](https://github.com/harbourlark/crypto-graphql-api/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)](./tsconfig.json)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](https://nodejs.org)
+[![Powered by Siebly](https://img.shields.io/badge/powered%20by-Siebly%20SDKs-111111.svg)](https://siebly.io)
+
 Typed [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) API for Hyperliquid perpetuals and real-time crypto market data across 10 exchanges, built in strict TypeScript on the [Siebly](https://siebly.io) exchange SDKs.
 
-No API keys are required for public market data, order books, OHLCV candles, funding rates, read-only Hyperliquid clearinghouse lookups, or live Server-Sent Events (SSE) subscriptions.
+One GraphQL endpoint gives you the Hyperliquid API, the Binance API and eight more crypto exchange APIs side by side: prices, spreads, L2 order books, OHLCV candles, funding rates, read-only Hyperliquid vault and account lookups, and live Server-Sent Events (SSE) subscriptions. No API keys are required.
 
 ## Features
 
-- **Cross-exchange price comparison** (`comparePrices`) across all 10 supported exchanges in parallel, with best bid, best ask, per-exchange spread in basis points, latency, and cross-exchange spread.
-- **Normalized L2 order books** (`orderbook`) with bid/ask levels, spread in bps, and top-N USD depth.
-- **Hyperliquid perpetuals** (`hyperliquidPerps`, `hyperliquidCandles`, `hyperliquidAccount`) covering mark and oracle prices, hourly and annualised funding rates, open interest, 24h volume, OHLCV candles, and read-only margin/position lookups.
-- **Live SSE GraphQL subscriptions** (`subscription { hyperliquidMid }`) backed by `@siebly/hyperliquid-api` WebSockets, with automatic WebSocket teardown when the client disconnects.
-- **Interactive GraphiQL playground** built in at `http://127.0.0.1:4000/graphql` plus a JSON health check at `/health`.
+- **Cross-exchange price comparison** (`comparePrices`) across all 10 exchanges in parallel, with best bid, best ask, per-exchange spread in basis points, latency and cross-exchange spread.
+- **Normalised L2 order books** (`orderbook`) with bid/ask levels, spread in bps and top-N USD depth.
+- **Hyperliquid perpetuals** (`hyperliquidPerps`, `hyperliquidCandles`, `hyperliquidAccount`): mark and oracle prices, hourly and annualised funding, open interest, 24h volume, candles and read-only vault or wallet margin and positions.
+- **Live SSE subscriptions** (`subscription { hyperliquidMid }`) backed by `@siebly/hyperliquid-api` WebSockets, torn down automatically when the client disconnects.
+- **Lazy client cache**: one public Siebly REST client per exchange, created on first use and reused by every later request.
+- **Strict input validation**: symbols, coins, exchange lists, depth and limit ranges, candle intervals and EVM addresses are checked and deduplicated, and invalid input returns a GraphQL error with `extensions.code = "BAD_USER_INPUT"`.
+- **Hardened CLI** with `--port`, `--host`, `--cors`, `--help` and `--version`, plus clean programmatic exports.
+- **GraphiQL playground** at `http://127.0.0.1:4000/graphql` and a JSON health check at `/health`.
+
+## Architecture
+
+```
+  GraphQL client / GraphiQL / curl (SSE)
+                  |
+                  v
+  +-----------------------------------+
+  |  node:http  ->  GraphQL Yoga       |   /graphql, /health
+  |  schema.ts resolvers               |
+  |    -> validation.ts (BAD_USER_INPUT)|
+  |    -> exchanges.ts / stream.ts     |
+  +-----------------+-----------------+
+                    |
+                    v
+  +-----------------------------------+
+  |  clients.ts: lazy public client    |
+  |  cache, one instance per exchange  |
+  +-----------------+-----------------+
+                    |
+   +-------+-------+--+-----+-------+-------+
+   |       |       |        |       |       |
+  Hyperliquid Binance Bybit OKX Bitget KuCoin
+  Gate.io Coinbase Kraken HTX  (10 Siebly SDKs)
+```
+
+The Siebly SDKs own every base URL, WebSocket endpoint and transport detail, so this project contains no hardcoded exchange URLs and no raw exchange `fetch` calls.
 
 ## Supported Exchanges
 
-All 10 active Siebly exchange SDKs are wired in with zero hardcoded exchange URLs or raw exchange `fetch` calls:
+All 10 active Siebly exchange SDKs are wired in:
 
-| Exchange | Enum ID | npm Package | GitHub Repo |
+| Exchange | Enum ID | npm package | GitHub repo |
 | --- | --- | --- | --- |
-| Hyperliquid | `hyperliquid` | `@siebly/hyperliquid-api` | [sieblyio/hyperliquid-api](https://github.com/sieblyio/hyperliquid-api) |
-| Binance | `binance` | `binance` | [sieblyio/binance](https://github.com/sieblyio/binance) |
-| Bybit | `bybit` | `bybit-api` | [sieblyio/bybit-api](https://github.com/sieblyio/bybit-api) |
-| OKX | `okx` | `okx-api` | [sieblyio/okx-api](https://github.com/sieblyio/okx-api) |
-| Bitget | `bitget` | `bitget-api` | [sieblyio/bitget-api](https://github.com/sieblyio/bitget-api) |
-| KuCoin | `kucoin` | `kucoin-api` | [sieblyio/kucoin-api](https://github.com/sieblyio/kucoin-api) |
-| Gate.io | `gateio` | `gateio-api` | [sieblyio/gateio-api](https://github.com/sieblyio/gateio-api) |
-| Coinbase | `coinbase` | `coinbase-api` | [sieblyio/coinbase-api](https://github.com/sieblyio/coinbase-api) |
-| Kraken | `kraken` | `@siebly/kraken-api` | [sieblyio/kraken-api](https://github.com/sieblyio/kraken-api) |
-| HTX | `htx` | `@siebly/htx-api` | [sieblyio/htx-api](https://github.com/sieblyio/htx-api) |
+| Hyperliquid | `hyperliquid` | [`@siebly/hyperliquid-api`](https://www.npmjs.com/package/@siebly/hyperliquid-api) | [sieblyio/hyperliquid-api](https://github.com/sieblyio/hyperliquid-api) |
+| Binance | `binance` | [`binance`](https://www.npmjs.com/package/binance) | [sieblyio/binance](https://github.com/sieblyio/binance) |
+| Bybit | `bybit` | [`bybit-api`](https://www.npmjs.com/package/bybit-api) | [sieblyio/bybit-api](https://github.com/sieblyio/bybit-api) |
+| OKX | `okx` | [`okx-api`](https://www.npmjs.com/package/okx-api) | [sieblyio/okx-api](https://github.com/sieblyio/okx-api) |
+| Bitget | `bitget` | [`bitget-api`](https://www.npmjs.com/package/bitget-api) | [sieblyio/bitget-api](https://github.com/sieblyio/bitget-api) |
+| KuCoin | `kucoin` | [`kucoin-api`](https://www.npmjs.com/package/kucoin-api) | [sieblyio/kucoin-api](https://github.com/sieblyio/kucoin-api) |
+| Gate.io | `gateio` | [`gateio-api`](https://www.npmjs.com/package/gateio-api) | [sieblyio/gateio-api](https://github.com/sieblyio/gateio-api) |
+| Coinbase | `coinbase` | [`coinbase-api`](https://www.npmjs.com/package/coinbase-api) | [sieblyio/coinbase-api](https://github.com/sieblyio/coinbase-api) |
+| Kraken | `kraken` | [`@siebly/kraken-api`](https://www.npmjs.com/package/@siebly/kraken-api) | [sieblyio/kraken-api](https://github.com/sieblyio/kraken-api) |
+| HTX | `htx` | [`@siebly/htx-api`](https://www.npmjs.com/package/@siebly/htx-api) | [sieblyio/htx-api](https://github.com/sieblyio/htx-api) |
 
 ## Quick Start
 
@@ -41,13 +78,76 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:4000/graphql` in a browser to explore the schema in GraphiQL, or run the live mainnet smoke test (no keys required):
+Open `http://127.0.0.1:4000/graphql` to explore the schema in GraphiQL, or run the live zero-key smoke suite:
 
 ```bash
 npm run smoke
 ```
 
-Set `PORT` and `HOST` environment variables to bind a different address.
+## CLI Options
+
+```
+crypto-graphql-api [options]
+
+  --port <n>     Port to listen on (default: PORT env or 4000)
+  --host <addr>  Host to bind (default: HOST env or 127.0.0.1)
+  --cors         Send permissive CORS headers (any origin)
+  -h, --help     Show this help
+  -v, --version  Print the version
+```
+
+Unknown or invalid flags print the help text and exit with code 2. CORS is off by default; for public deployments, put a reverse proxy in front and restrict origins rather than using `--cors`.
+
+```bash
+npx crypto-graphql-api --port 8080 --host 0.0.0.0
+```
+
+## Programmatic Usage
+
+```ts
+import {
+  createCryptoGraphqlServer,
+  comparePrices,
+  fetchHyperliquidPerps,
+  getHyperliquidClient,
+  getPublicClient,
+  validateExchangeList,
+} from 'crypto-graphql-api';
+
+// Embed the GraphQL server
+const app = createCryptoGraphqlServer({ cors: false });
+const { url } = await app.listen(4000, '127.0.0.1');
+console.log(url);
+
+// Or call the typed helpers directly
+const btc = await comparePrices('BTC', validateExchangeList(['binance', 'okx', 'hyperliquid']));
+const perps = await fetchHyperliquidPerps(['BTC', 'ETH', 'HYPE']);
+
+// Reuse the cached Siebly SDK clients for anything else they offer
+const binance = getPublicClient('binance');
+const hyperliquid = getHyperliquidClient();
+```
+
+`getPublicClient`, `getHyperliquidClient`, `publicClientCacheSize` and `clearClientCache` are exported from `clients.ts`. `ValidationError` and every validator are exported from `validation.ts`.
+
+## GraphQL Schema
+
+```graphql
+type Query {
+  exchanges: [ExchangeInfo!]!
+  comparePrices(symbol: String!, exchanges: [ExchangeId!]): ComparePricesResult!
+  orderbook(exchange: ExchangeId!, symbol: String!, depth: Int = 10): OrderBook!
+  hyperliquidPerps(coins: [String!]): [HyperliquidPerp!]!
+  hyperliquidCandles(coin: String!, interval: CandleInterval = H1, limit: Int = 24): [Candle!]!
+  hyperliquidAccount(address: String!): HyperliquidAccount!
+}
+
+type Subscription {
+  hyperliquidMid(coins: [String!]): [MidPriceUpdate!]!
+}
+```
+
+Validation limits: symbols and coins are 1 to 16 alphanumeric characters (`BTC`, `btc-usdt` and `BTC-PERP` all normalise to `BTC`), up to 50 coins per request, `depth` 1 to 50, candle `limit` 1 to 500, intervals `M1 M5 M15 H1 H4 D1`, and addresses must be 42-character 0x EVM addresses. Duplicate exchanges and coins are removed.
 
 ## Example Queries
 
@@ -62,22 +162,23 @@ query CompareBtc {
     bestBidPrice
     bestAskExchange
     bestAskPrice
-    tickers {
-      exchange
-      market
-      midPrice
-      spreadBps
-      latencyMs
-    }
-    errors {
-      exchange
-      message
-    }
+    tickers { exchange market midPrice spreadBps latencyMs }
+    errors { exchange message }
   }
 }
 ```
 
-### Hyperliquid perpetuals, L2 order book, candles, and read-only account state
+### Compare a subset of exchanges
+
+```graphql
+query CompareSubset {
+  comparePrices(symbol: "ETH", exchanges: [binance, okx, coinbase, hyperliquid]) {
+    tickers { exchange midPrice }
+  }
+}
+```
+
+### Hyperliquid funding, order book, candles and HLP vault state
 
 ```graphql
 query HyperliquidSnapshot {
@@ -91,34 +192,36 @@ query HyperliquidSnapshot {
   orderbook(exchange: hyperliquid, symbol: "ETH", depth: 5) {
     market
     spreadBps
-    topBidDepthUsd
-    topAskDepthUsd
     bids { price size }
     asks { price size }
   }
   hyperliquidCandles(coin: "BTC", interval: H1, limit: 12) {
     openTime
-    open
-    high
-    low
     close
     volume
   }
   hyperliquidAccount(address: "0xdfc24b077bc1425ad1dea75bcb6f8158e10df303") {
     accountValue
     totalNotional
-    positions {
-      coin
-      size
-      unrealizedPnl
-    }
+    positions { coin size unrealizedPnl }
   }
 }
 ```
 
-### Live SSE subscription (Hyperliquid mid prices)
+### Validation error example
 
-GraphQL Yoga serves subscriptions over standard HTTP Server-Sent Events:
+```json
+{
+  "errors": [
+    {
+      "message": "Argument \"depth\" must be an integer between 1 and 50.",
+      "extensions": { "code": "BAD_USER_INPUT" }
+    }
+  ]
+}
+```
+
+### Live SSE subscription (Hyperliquid mid prices)
 
 ```bash
 curl -N -X POST http://127.0.0.1:4000/graphql \
@@ -127,19 +230,24 @@ curl -N -X POST http://127.0.0.1:4000/graphql \
   -d '{"query":"subscription { hyperliquidMid(coins: [\"BTC\", \"ETH\"]) { coin mid updatedAt } }"}'
 ```
 
-## Security Notes
+## Security
 
-This server uses read-only public endpoints by default and does not require any credentials. If you extend it with authenticated exchange resolvers or trading mutations:
+This server only calls public, read-only endpoints and needs no credentials. If you extend it with authenticated resolvers or mutations:
 
-- Always restrict exchange API keys with strict IP whitelists.
-- Grant each API key only the minimum permissions needed for the endpoints your resolvers call.
-- On Hyperliquid, use a dedicated API/agent wallet with scoped permissions rather than your primary wallet key.
+- Restrict every exchange API key with a strict IP whitelist limited to your server's outbound addresses.
+- Grant each API key only the minimum permissions needed for the capabilities you use, and never enable withdrawals on server keys.
+- On Hyperliquid, use a dedicated API wallet (agent wallet) for signing rather than your main wallet private key.
+- Keep keys in environment variables or a secrets manager, never in the GraphQL schema, logs or source control.
 
-## Documentation & Links
+See [SECURITY.md](./SECURITY.md) for reporting guidance.
+
+## Documentation and Links
 
 - Hyperliquid TypeScript SDK docs: [docs.siebly.com/hyperliquid/](https://docs.siebly.com/hyperliquid/)
-- Full multi-exchange SDK docs: [docs.siebly.com](https://docs.siebly.com/)
-- Siebly ecosystem: [siebly.com](https://siebly.com) and [siebly.io](https://siebly.io)
+- All Siebly SDK docs: [docs.siebly.com](https://docs.siebly.com/)
+- Siebly: [siebly.io](https://siebly.io) and [siebly.com](https://siebly.com)
+- Siebly SDKs on GitHub: [github.com/sieblyio](https://github.com/sieblyio)
+- Changelog: [CHANGELOG.md](./CHANGELOG.md) and contributing guide: [CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ## License
 

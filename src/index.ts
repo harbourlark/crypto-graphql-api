@@ -1,4 +1,8 @@
-export { createCryptoGraphqlServer, type CryptoGraphqlServer } from './server.js';
+export {
+  createCryptoGraphqlServer,
+  type CryptoGraphqlServer,
+  type CryptoGraphqlServerOptions,
+} from './server.js';
 export { schema, typeDefs } from './schema.js';
 export {
   EXCHANGE_INFOS,
@@ -7,9 +11,31 @@ export {
   fetchHyperliquidPerps,
   fetchHyperliquidCandles,
   fetchHyperliquidAccount,
-  normalizeBase,
 } from './exchanges.js';
 export { streamHyperliquidMids } from './stream.js';
+export {
+  getPublicClient,
+  getHyperliquidClient,
+  publicClientCacheSize,
+  clearClientCache,
+  type PublicClientMap,
+} from './clients.js';
+export {
+  ValidationError,
+  GRAPHQL_INTERVALS,
+  type GraphqlInterval,
+  normalizeBase,
+  validateSymbol,
+  isExchangeId,
+  validateExchangeId,
+  dedupeExchanges,
+  validateExchangeList,
+  validateCoinList,
+  validateIntegerRange,
+  validateCandleInterval,
+  validateEvmAddress,
+} from './validation.js';
+export { parseCliArgs, runCli, HELP_TEXT, type CliConfig } from './cli.js';
 export {
   ALL_EXCHANGES,
   type BookLevel,

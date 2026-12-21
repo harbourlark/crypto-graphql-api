@@ -1,34 +1,60 @@
 {
   "name": "crypto-graphql-api",
-  "version": "0.1.0",
-  "description": "Typed GraphQL Yoga API for Hyperliquid perpetuals and live crypto market data across 10 exchanges (prices, spreads, L2 order books, candles, funding, and SSE subscriptions). No API keys needed.",
+  "version": "0.1.1",
+  "description": "Typed GraphQL Yoga API for Hyperliquid perpetuals and live crypto market data across 10 exchanges (prices, spreads, L2 order books, candles, funding, vaults and SSE subscriptions), powered by the Siebly TypeScript SDKs. No API keys needed.",
+  "author": "harbourlark",
   "type": "module",
   "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "crypto-graphql-api": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run build",
     "start": "node dist/cli.js",
     "smoke": "npm run build && node dist/smoke.js"
   },
   "keywords": [
     "graphql",
     "graphql-yoga",
+    "graphql-api",
+    "graphql-subscriptions",
+    "sse",
     "hyperliquid",
+    "hyperliquid-api",
+    "hyperliquid-sdk",
+    "hyperliquid-typescript-sdk",
+    "hyperliquid-javascript-sdk",
+    "binance",
+    "binance-api",
+    "binance-typescript-sdk",
+    "crypto-exchange-api",
+    "crypto-api",
     "crypto",
     "market-data",
     "orderbook",
     "funding-rate",
     "typescript",
     "nodejs",
-    "sse",
-    "websocket",
-    "binance",
+    "siebly",
     "bybit",
     "okx",
+    "bitget",
+    "kucoin",
+    "gateio",
     "coinbase",
-    "kraken"
+    "kraken",
+    "htx"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -52,7 +78,12 @@
     "typescript": "^5.8.0"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/smoke.*",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md"
   ],
   "repository": {
     "type": "git",

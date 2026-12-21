@@ -1,5 +1,4 @@
 import { createSchema } from 'graphql-yoga';
-import type { CandleInterval as HlCandleInterval } from '@siebly/hyperliquid-api';
 import {
   comparePrices,
   EXCHANGE_INFOS,
@@ -9,18 +8,20 @@ import {
   fetchOrderBook,
 } from './exchanges.js';
 import { streamHyperliquidMids } from './stream.js';
-import type { ExchangeId } from './types.js';
+import {
+  CANDLE_LIMIT_RANGE,
+  DEPTH_RANGE,
+  validateCandleInterval,
+  validateCoinList,
+  validateEvmAddress,
+  validateExchangeId,
+  validateExchangeList,
+  validateIntegerRange,
+  validateSymbol,
+} from './validation.js';
 
-type GraphqlInterval = 'M1' | 'M5' | 'M15' | 'H1' | 'H4' | 'D1';
-
-const INTERVAL_MAP: Record<GraphqlInterval, HlCandleInterval> = {
-  M1: '1m',
-  M5: '5m',
-  M15: '15m',
-  H1: '1h',
-  H4: '4h',
-  D1: '1d',
-};
+const DEFAULT_PERP_COINS = ['BTC', 'ETH', 'SOL', 'HYPE'] as const;
+const DEFAULT_MID_COINS = ['BTC', 'ETH', 'SOL'] as const;
 
 export const typeDefs = /* GraphQL */ `
   enum ExchangeId {
@@ -160,28 +161,37 @@ export const schema = createSchema({
   resolvers: {
     Query: {
       exchanges: () => EXCHANGE_INFOS,
-      comparePrices: (_parent, args: { symbol: string; exchanges?: ExchangeId[] }) =>
-        comparePrices(args.symbol, args.exchanges),
-      orderbook: (_parent, args: { exchange: ExchangeId; symbol: string; depth?: number }) =>
-        fetchOrderBook(args.exchange, args.symbol, args.depth ?? 10),
-      hyperliquidPerps: (_parent, args: { coins?: string[] }) =>
-        fetchHyperliquidPerps(args.coins ?? ['BTC', 'ETH', 'SOL', 'HYPE']),
+      comparePrices: (_parent, args: { symbol: string; exchanges?: string[] | null }) =>
+        comparePrices(validateSymbol(args.symbol), validateExchangeList(args.exchanges)),
+      orderbook: (_parent, args: { exchange: string; symbol: string; depth?: number | null }) =>
+        fetchOrderBook(
+          validateExchangeId(args.exchange),
+          validateSymbol(args.symbol),
+          validateIntegerRange(args.depth ?? 10, DEPTH_RANGE.min, DEPTH_RANGE.max, 'depth'),
+        ),
+      hyperliquidPerps: (_parent, args: { coins?: string[] | null }) =>
+        fetchHyperliquidPerps(validateCoinList(args.coins, DEFAULT_PERP_COINS)),
       hyperliquidCandles: (
         _parent,
-        args: { coin: string; interval?: GraphqlInterval; limit?: number },
+        args: { coin: string; interval?: string | null; limit?: number | null },
       ) =>
         fetchHyperliquidCandles(
-          args.coin,
-          INTERVAL_MAP[args.interval ?? 'H1'],
-          args.limit ?? 24,
+          validateSymbol(args.coin, 'coin'),
+          validateCandleInterval(args.interval ?? 'H1'),
+          validateIntegerRange(
+            args.limit ?? 24,
+            CANDLE_LIMIT_RANGE.min,
+            CANDLE_LIMIT_RANGE.max,
+            'limit',
+          ),
         ),
       hyperliquidAccount: (_parent, args: { address: string }) =>
-        fetchHyperliquidAccount(args.address),
+        fetchHyperliquidAccount(validateEvmAddress(args.address)),
     },
     Subscription: {
       hyperliquidMid: {
-        subscribe: (_parent, args: { coins?: string[] }) =>
-          streamHyperliquidMids(args.coins ?? ['BTC', 'ETH', 'SOL']),
+        subscribe: (_parent, args: { coins?: string[] | null }) =>
+          streamHyperliquidMids(validateCoinList(args.coins, DEFAULT_MID_COINS)),
         resolve: (payload: unknown) => payload,
       },
     },

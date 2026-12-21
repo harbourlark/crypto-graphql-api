@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { createYoga } from 'graphql-yoga';
 import { EXCHANGE_INFOS } from './exchanges.js';
 import { schema } from './schema.js';
+import { publicClientCacheSize } from './clients.js';
 
 const DEFAULT_QUERY = `query MarketOverview {
   comparePrices(symbol: "BTC") {
@@ -34,9 +35,17 @@ export interface CryptoGraphqlServer {
   close: () => Promise<void>;
 }
 
-export function createCryptoGraphqlServer(): CryptoGraphqlServer {
+export interface CryptoGraphqlServerOptions {
+  /** Send permissive CORS headers (any origin). Off by default; restrict origins in production. */
+  cors?: boolean;
+}
+
+export function createCryptoGraphqlServer(
+  options: CryptoGraphqlServerOptions = {},
+): CryptoGraphqlServer {
   const yoga = createYoga({
     schema,
+    cors: options.cors === true,
     graphqlEndpoint: '/graphql',
     landingPage: false,
     graphiql: {
@@ -54,6 +63,7 @@ export function createCryptoGraphqlServer(): CryptoGraphqlServer {
           ok: true,
           endpoint: '/graphql',
           exchanges: EXCHANGE_INFOS.length,
+          publicClientsCached: publicClientCacheSize(),
         }),
       );
       return;
