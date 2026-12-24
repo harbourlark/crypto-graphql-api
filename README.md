@@ -1,6 +1,7 @@
 # crypto-graphql-api
 
 [![CI](https://github.com/harbourlark/crypto-graphql-api/actions/workflows/ci.yml/badge.svg)](https://github.com/harbourlark/crypto-graphql-api/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/crypto-graphql-api.svg)](https://www.npmjs.com/package/crypto-graphql-api)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)](./tsconfig.json)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](https://nodejs.org)
@@ -67,6 +68,12 @@ All 10 active Siebly exchange SDKs are wired in:
 | HTX | `htx` | [`@siebly/htx-api`](https://www.npmjs.com/package/@siebly/htx-api) | [sieblyio/htx-api](https://github.com/sieblyio/htx-api) | [docs.siebly.com/htx/](https://docs.siebly.com/htx/) |
 
 ## Quick Start
+
+Install from npm:
+
+```bash
+npm install crypto-graphql-api
+```
 
 Requires Node.js 20 or newer.
 
