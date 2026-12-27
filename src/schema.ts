@@ -13,6 +13,7 @@ import {
   fetchHyperliquidPerps,
   fetchOrderBook,
 } from './exchanges.js';
+import { resolveHyperliquidCoin, resolveHyperliquidCoins } from './hyperliquid.js';
 import { streamHyperliquidMids } from './stream.js';
 import {
   CANDLE_LIMIT_RANGE,
@@ -20,7 +21,6 @@ import {
   FUNDING_LIMIT_RANGE,
   validateAnalyticsInterval,
   validateCandleInterval,
-  validateCoinList,
   validateEvmAddress,
   validateExchangeId,
   validateExchangeList,
@@ -246,20 +246,22 @@ export const schema = createSchema({
       exchanges: () => EXCHANGE_INFOS,
       comparePrices: (_parent, args: { symbol: string; exchanges?: string[] | null }) =>
         comparePrices(validateSymbol(args.symbol), validateExchangeList(args.exchanges)),
-      orderbook: (_parent, args: { exchange: string; symbol: string; depth?: number | null }) =>
-        fetchOrderBook(
-          validateExchangeId(args.exchange),
-          validateSymbol(args.symbol),
+      orderbook: (_parent, args: { exchange: string; symbol: string; depth?: number | null }) => {
+        const exchange = validateExchangeId(args.exchange);
+        return fetchOrderBook(
+          exchange,
+          exchange === 'hyperliquid' ? args.symbol : validateSymbol(args.symbol),
           validateIntegerRange(args.depth ?? 10, DEPTH_RANGE.min, DEPTH_RANGE.max, 'depth'),
-        ),
-      hyperliquidPerps: (_parent, args: { coins?: string[] | null }) =>
-        fetchHyperliquidPerps(validateCoinList(args.coins, DEFAULT_PERP_COINS)),
+        );
+      },
+      hyperliquidPerps: async (_parent, args: { coins?: string[] | null }) =>
+        fetchHyperliquidPerps(await resolveHyperliquidCoins(args.coins, DEFAULT_PERP_COINS)),
       hyperliquidCandles: (
         _parent,
         args: { coin: string; interval?: string | null; limit?: number | null },
       ) =>
         fetchHyperliquidCandles(
-          validateSymbol(args.coin, 'coin'),
+          args.coin,
           validateCandleInterval(args.interval ?? 'H1'),
           validateIntegerRange(
             args.limit ?? 24,
@@ -290,9 +292,10 @@ export const schema = createSchema({
           DEPTH_RANGE.max,
           'depth',
         );
+        const exchange = validateExchangeId(args.exchange);
         const book = await fetchOrderBook(
-          validateExchangeId(args.exchange),
-          validateSymbol(args.symbol),
+          exchange,
+          exchange === 'hyperliquid' ? args.symbol : validateSymbol(args.symbol),
           depth,
         );
         return computeOrderBookImbalance(book, depth);
@@ -312,7 +315,6 @@ export const schema = createSchema({
         _parent,
         args: { coin: string; interval?: string | null; limit?: number | null },
       ) => {
-        const coin = validateSymbol(args.coin, 'coin');
         const interval = validateAnalyticsInterval(args.interval ?? 'H1');
         const limit = validateIntegerRange(
           args.limit ?? 24,
@@ -320,14 +322,15 @@ export const schema = createSchema({
           CANDLE_LIMIT_RANGE.max,
           'limit',
         );
+        const coin = await resolveHyperliquidCoin(args.coin, 'coin');
         const candles = await fetchHyperliquidCandles(coin, validateCandleInterval(interval), limit);
         return { coin, interval, ...summariseCandles(candles) };
       },
     },
     Subscription: {
       hyperliquidMid: {
-        subscribe: (_parent, args: { coins?: string[] | null }) =>
-          streamHyperliquidMids(validateCoinList(args.coins, DEFAULT_MID_COINS)),
+        subscribe: async (_parent, args: { coins?: string[] | null }) =>
+          streamHyperliquidMids(await resolveHyperliquidCoins(args.coins, DEFAULT_MID_COINS)),
         resolve: (payload: unknown) => payload,
       },
     },

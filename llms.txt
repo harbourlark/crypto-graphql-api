@@ -3,6 +3,7 @@
 > Typed GraphQL Yoga API for Hyperliquid perpetuals and live crypto market data across 10 exchanges (prices, spreads, L2 order books, candles, funding, vaults, and SSE subscriptions), powered by all 10 active Siebly TypeScript SDKs. No API keys required.
 
 - GitHub: https://github.com/harbourlark/crypto-graphql-api
+- npm: https://www.npmjs.com/package/crypto-graphql-api
 - Hyperliquid SDK Docs: https://docs.siebly.com/hyperliquid/
 
 ## Quick Start
@@ -12,30 +13,94 @@ git clone https://github.com/harbourlark/crypto-graphql-api.git
 cd crypto-graphql-api
 npm install
 npm run build
-npm start
+npm start            # serves http://127.0.0.1:4000/graphql (GraphiQL) and /health
+# or run the published CLI:
+npx crypto-graphql-api --port 4000
 ```
+
+Query it with curl:
+
+```bash
+curl -s -X POST http://127.0.0.1:4000/graphql \
+  -H 'content-type: application/json' \
+  -d '{"query":"{ comparePrices(symbol: \"BTC\") { symbol tickers { exchange midPrice } errors { exchange message } } }"}'
+```
+
+Live subscription over Server-Sent Events:
+
+```bash
+curl -N -X POST http://127.0.0.1:4000/graphql \
+  -H 'content-type: application/json' -H 'accept: text/event-stream' \
+  -d '{"query":"subscription { hyperliquidMid(coins: [\"BTC\", \"kPEPE\"]) { coin mid updatedAt } }"}'
+```
+
+Verify with npm test (offline node:test suite) and npm run smoke (live read-only mainnet checks on all 10 exchanges).
+
+## CLI Options
+
+- --port <n>: port (default PORT env or 4000)
+- --host <addr>: bind address (default HOST env or 127.0.0.1; use 0.0.0.0 in containers)
+- --cors: permissive CORS headers, off by default
+- -h, --help and -v, --version; invalid flags exit with code 2
+
+## GraphQL Operations
+
+Queries: exchanges, comparePrices(symbol, exchanges), orderbook(exchange, symbol, depth), hyperliquidPerps(coins), hyperliquidCandles(coin, interval, limit), hyperliquidAccount(address), spreadAnalytics(symbol, exchanges), orderbookAnalytics(exchange, symbol, depth), hyperliquidFundingRankings(limit), hyperliquidCandleAnalytics(coin, interval, limit).
+
+Subscription: hyperliquidMid(coins), streamed as Server-Sent Events.
+
+Limits: depth 1 to 50, candle limit 1 to 500, funding rankings limit 1 to 50, up to 50 coins. Candle intervals: M1, M5, M15, H1, H4, D1 (hyperliquidCandles takes the enum without quotes; hyperliquidCandleAnalytics takes a String and accepts lower case).
+
+## Symbols and Hyperliquid Coins
+
+- Other exchanges: the symbol is a base asset; BTC, btc, BTCUSDT, BTC-USDT, BTC/USDT and BTC-PERP all normalise to BTC.
+- Hyperliquid: symbols and coins are resolved through the @siebly/hyperliquid-api nameToCoin() helper. kPEPE, KPEPE and kpepe resolve to kPEPE; PURR/USDC is the PURR spot market; HYPE/USDC resolves to @107; xyz:TSLA is a HIP-3 perpetual. BTC-PERP and BTC-USDT still resolve to BTC.
+- Hyperliquid resolution applies to orderbook and orderbookAnalytics with exchange hyperliquid, hyperliquidCandles, hyperliquidCandleAnalytics, hyperliquidPerps and hyperliquidMid.
+- hyperliquidPerps returns perpetuals only and reports a BAD_USER_INPUT error for spot markets and unknown coins. hyperliquidFundingRankings covers active perpetuals on the default DEX and HIP-3 builder DEXes, excluding delisted markets.
+- The hyperliquidMid subscription streams HIP-3 coins from their own DEX allMids feed.
+
+## Errors
+
+- BAD_USER_INPUT: invalid or unknown symbol, coin, interval, depth, limit, exchange list or address.
+- GRAPHQL_VALIDATION_FAILED: invalid query, for example a quoted value for the CandleInterval enum or an unknown exchange enum value.
+- UPSTREAM_ERROR: an exchange rejected the request or could not be reached; the message includes the exchange error text, for example: okx order book request for "NOPECOIN" failed: Instrument ID does not exist.
+- comparePrices and spreadAnalytics keep working when single exchanges fail and list those exchanges under errors { exchange message }.
+
+## Deployment
+
+- Node.js 20 or newer HTTP server: node dist/cli.js or npx crypto-graphql-api.
+- Bind with --host 0.0.0.0 in containers; terminate TLS at a reverse proxy and disable proxy buffering for SSE subscriptions.
+- No built-in authentication or rate limiting; add them at the proxy if the server is public.
+- GET /health returns JSON for liveness checks.
+
+## Troubleshooting
+
+- Exchange errors are returned with readable messages and code UPSTREAM_ERROR instead of "Unexpected error.".
+- Unknown Hyperliquid coins return BAD_USER_INPUT naming the coin; check k-prefixed names (kPEPE), spot names (PURR/USDC, @107) and HIP-3 names (xyz:TSLA).
+- Subscriptions need accept: text/event-stream and an unbuffered connection.
+- Use npm run smoke to check connectivity to all 10 exchanges.
 
 ## Key Source Files
 
-- `src/schema.ts`, `src/server.ts`, and `src/stream.ts`: GraphQL Yoga schema, HTTP server, and live SSE subscription streams
-- `src/clients.ts` and `src/exchanges.ts`: Exchange adapters across all 10 active Siebly TypeScript SDKs
-- `src/analytics.ts`, `src/validation.ts`, and `src/types.ts`: Cross-exchange analytics, input validation, and shared TypeScript types
-- `src/cli.ts`, `src/index.ts`, and `src/smoke.ts`: CLI server runner, library exports, and live mainnet smoke test
+- src/schema.ts, src/server.ts, and src/stream.ts: GraphQL Yoga schema, HTTP server, and live SSE subscription streams
+- src/clients.ts, src/exchanges.ts, src/hyperliquid.ts, and src/errors.ts: Exchange adapters across all 10 active Siebly TypeScript SDKs, Hyperliquid coin resolution, and readable exchange error messages
+- src/analytics.ts, src/validation.ts, and src/types.ts: Cross-exchange analytics, input validation, and shared TypeScript types
+- src/cli.ts, src/index.ts, and src/smoke.ts: CLI server runner, library exports, and live mainnet smoke test
 
 ## Active Siebly TypeScript SDKs (all 10)
 
 All REST and WebSocket transport, endpoint URLs, and request signing are handled by the Siebly TypeScript SDKs (do not hardcode exchange URLs or raw fetch calls):
 
-- Hyperliquid: `@siebly/hyperliquid-api` (https://github.com/sieblyio/hyperliquid-api) | Docs: https://docs.siebly.com/hyperliquid/
-- Binance: `binance` (https://github.com/sieblyio/binance) | Docs: https://docs.siebly.com/binance/
-- Bybit: `bybit-api` (https://github.com/sieblyio/bybit-api) | Docs: https://docs.siebly.com/bybit/
-- OKX: `okx-api` (https://github.com/sieblyio/okx-api) | Docs: https://docs.siebly.com/okx/
-- Bitget: `bitget-api` (https://github.com/sieblyio/bitget-api) | Docs: https://docs.siebly.com/bitget/
-- KuCoin: `kucoin-api` (https://github.com/sieblyio/kucoin-api) | Docs: https://docs.siebly.com/kucoin/
-- Gate.io: `gateio-api` (https://github.com/sieblyio/gateio-api) | Docs: https://docs.siebly.com/gateio/
-- Coinbase: `coinbase-api` (https://github.com/sieblyio/coinbase-api) | Docs: https://docs.siebly.com/coinbase/
-- Kraken: `@siebly/kraken-api` (https://github.com/sieblyio/kraken-api) | Docs: https://docs.siebly.com/kraken/
-- HTX: `@siebly/htx-api` (https://github.com/sieblyio/htx-api) | Docs: https://docs.siebly.com/htx/
+- Hyperliquid: @siebly/hyperliquid-api (https://github.com/sieblyio/hyperliquid-api) | Docs: https://docs.siebly.com/hyperliquid/
+- Binance: binance (https://github.com/sieblyio/binance) | Docs: https://docs.siebly.com/binance/
+- Bybit: bybit-api (https://github.com/sieblyio/bybit-api) | Docs: https://docs.siebly.com/bybit/
+- OKX: okx-api (https://github.com/sieblyio/okx-api) | Docs: https://docs.siebly.com/okx/
+- Bitget: bitget-api (https://github.com/sieblyio/bitget-api) | Docs: https://docs.siebly.com/bitget/
+- KuCoin: kucoin-api (https://github.com/sieblyio/kucoin-api) | Docs: https://docs.siebly.com/kucoin/
+- Gate.io: gateio-api (https://github.com/sieblyio/gateio-api) | Docs: https://docs.siebly.com/gateio/
+- Coinbase: coinbase-api (https://github.com/sieblyio/coinbase-api) | Docs: https://docs.siebly.com/coinbase/
+- Kraken: @siebly/kraken-api (https://github.com/sieblyio/kraken-api) | Docs: https://docs.siebly.com/kraken/
+- HTX: @siebly/htx-api (https://github.com/sieblyio/htx-api) | Docs: https://docs.siebly.com/htx/
 
 ## Security
 
@@ -46,3 +111,4 @@ Public market and account-state reads require no API keys or private keys. Whene
 - Siebly Docs: https://docs.siebly.com/
 - Siebly Docs llms.txt: https://docs.siebly.com/llms.txt
 - Siebly Website: https://siebly.io and https://siebly.com
+- Full README: https://github.com/harbourlark/crypto-graphql-api#readme

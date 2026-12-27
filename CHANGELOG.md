@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Hyperliquid symbols and coins are resolved through the @siebly/hyperliquid-api nameToCoin() helper on orderbook and orderbookAnalytics (exchange hyperliquid), hyperliquidCandles, hyperliquidCandleAnalytics, hyperliquidPerps and the hyperliquidMid subscription. kPEPE, KPEPE and kpepe resolve to kPEPE, PURR/USDC returns the PURR spot book instead of the PURR perpetual, HYPE/USDC and @107 load the HYPE spot market, and HIP-3 coins such as xyz:TSLA load. Responses report the resolved coin. BTC-PERP and BTC-USDT still resolve to BTC.
+- Unknown Hyperliquid coins now return a GraphQL error with BAD_USER_INPUT that names the coin, instead of "Unexpected error.", an empty hyperliquidPerps list, or a subscription that opened and never emitted. hyperliquidPerps returns a clear error when asked for a spot market such as PURR/USDC.
+- hyperliquidPerps looks up HIP-3 perpetuals on their own DEX. When no coins are given, hyperliquidFundingRankings ranks active perpetuals on the default DEX and the HIP-3 builder DEXes and leaves out delisted markets.
+- The hyperliquidMid subscription subscribes to the HIP-3 DEX allMids feeds for HIP-3 coins, and reports resolved coin names.
+- Exchange failures on orderbook, orderbookAnalytics, hyperliquidCandles, hyperliquidCandleAnalytics, hyperliquidPerps and hyperliquidAccount now return the exchange message with the new UPSTREAM_ERROR code instead of the masked "Unexpected error." (INTERNAL_SERVER_ERROR). comparePrices and spreadAnalytics errors list readable exchange messages instead of [object Object], "rows is not iterable" or "Cannot read properties of null".
+- Unknown symbols on Bybit and KuCoin, which answer with an empty result instead of an error, now return a clear BAD_USER_INPUT message, as do order books that come back empty on both sides.
+- Added src/hyperliquid.ts (coin cleaning and resolution) and src/errors.ts (formatExchangeError and UpstreamError).
+- README: added an npx quick start, Symbols and Hyperliquid Coin Names, Errors, Example Responses captured from public read-only mainnet endpoints, Deployment and Troubleshooting sections. llms.txt: added curl examples, CLI options, operations, symbols, errors, deployment and troubleshooting.
+
 ## 0.2.0
 
 - Added `src/analytics.ts` with pure, zero-network analytics helpers: `computeOrderBookImbalance`, `summariseCrossExchangeSpread`, `rankHyperliquidFundingExtremes` and `summariseCandles`, plus their result types. They are exported from the package root and from the new `crypto-graphql-api/analytics` subpath.

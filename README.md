@@ -75,7 +75,11 @@ Install from npm:
 npm install crypto-graphql-api
 ```
 
-Requires Node.js 20 or newer.
+Requires Node.js 20 or newer. You can also run the published CLI directly:
+
+```bash
+npx crypto-graphql-api
+```
 
 ```bash
 git clone https://github.com/harbourlark/crypto-graphql-api.git
@@ -197,7 +201,7 @@ type Subscription {
 }
 ```
 
-Validation limits: symbols and coins are 1 to 16 alphanumeric characters (`BTC`, `btc-usdt` and `BTC-PERP` all normalise to `BTC`), up to 50 coins per request, `depth` 1 to 50, candle `limit` 1 to 500, intervals `M1 M5 M15 H1 H4 D1` (the `hyperliquidCandleAnalytics` String interval also accepts lower case, such as `h1`), funding rankings `limit` 1 to 50, and addresses must be 42-character 0x EVM addresses. Duplicate exchanges and coins are removed.
+Validation limits: symbols on exchanges other than Hyperliquid are 1 to 16 alphanumeric characters after normalisation (`BTC`, `btc-usdt` and `BTC-PERP` all normalise to `BTC`). Hyperliquid symbols and coins accept Hyperliquid market names such as `kPEPE`, `PURR/USDC`, `@107` and `xyz:TSLA` (see Symbols and Hyperliquid Coin Names). Other limits: up to 50 coins per request, `depth` 1 to 50, candle `limit` 1 to 500, intervals `M1 M5 M15 H1 H4 D1` (the `hyperliquidCandleAnalytics` String interval also accepts lower case, such as `h1`), funding rankings `limit` 1 to 50, and addresses must be 42-character 0x EVM addresses. Duplicate exchanges and coins are removed.
 
 ## Example Queries
 
@@ -330,6 +334,249 @@ query Analytics {
 - `orderbookAnalytics` summarises the top `depth` levels on each side of one venue's L2 book. `imbalance` is `(bidDepthUsd - askDepthUsd) / totalDepthUsd` and stays within [-1, 1].
 - `hyperliquidFundingRankings` ranks every listed Hyperliquid perpetual market by hourly funding and returns the top `limit` positive and negative coins.
 - `hyperliquidCandleAnalytics` summarises the latest `limit` Hyperliquid candles for one coin.
+
+
+## Symbols and Hyperliquid Coin Names
+
+On Binance, Bybit, OKX, Bitget, KuCoin, Gate.io, Coinbase, Kraken and HTX, the symbol is a base asset. It is trimmed, upper-cased, and a trailing USDT, USDC, USD or PERP quote suffix is removed, so BTC, btc, BTCUSDT, BTC-USDT, BTC/USDT and BTC-PERP all mean BTC. Each adapter then builds that exchange's spot market name (BTCUSDT, BTC-USDT, BTC_USDT, BTC-USD, XBTUSD on Kraken, btcusdt on HTX).
+
+On Hyperliquid, the symbol or coin is resolved through the nameToCoin() helper of the [Hyperliquid TypeScript SDK](https://github.com/sieblyio/hyperliquid-api) ([docs](https://docs.siebly.com/hyperliquid/)), so every Hyperliquid market type works:
+
+| You send | Resolved coin | Market |
+| --- | --- | --- |
+| BTC, btc, BTC-PERP, BTC-USDT | BTC | BTC perpetual |
+| kPEPE, KPEPE, kpepe | kPEPE | kPEPE perpetual (1000 PEPE) |
+| PURR/USDC | PURR/USDC | PURR/USDC spot |
+| HYPE/USDC, @107 | @107 | HYPE/USDC spot |
+| xyz:TSLA, XYZ:TSLA | xyz:TSLA | HIP-3 perpetual on the xyz DEX |
+
+This applies to orderbook and orderbookAnalytics when exchange is hyperliquid, and to hyperliquidCandles, hyperliquidCandleAnalytics, hyperliquidPerps and the hyperliquidMid subscription. Responses report the resolved coin in symbol or coin, and the market label is the coin name followed by -PERP for perpetuals or the spot name for spot markets. comparePrices and spreadAnalytics compare base assets across exchanges, so they take base symbols such as BTC.
+
+hyperliquidPerps returns perpetual markets only. Asking it for a spot market such as PURR/USDC returns a BAD_USER_INPUT error. Without a coins argument it returns BTC, ETH, SOL and HYPE. hyperliquidFundingRankings ranks every active perpetual on the default DEX and on the HIP-3 builder DEXes, and leaves out delisted markets.
+
+## Errors
+
+Errors are returned in the standard GraphQL errors array, and each error carries extensions.code:
+
+| Code | When | Example message |
+| --- | --- | --- |
+| BAD_USER_INPUT | Invalid or unknown symbol, coin, interval, depth, limit, exchange list or address | Unknown Hyperliquid coin "NOPECOIN". Use a perpetual ticker such as BTC or kPEPE, ... |
+| GRAPHQL_VALIDATION_FAILED | The query itself is invalid, for example interval: "h1" on the CandleInterval enum or an unknown exchange enum value | Enum "CandleInterval" cannot represent non-enum value: "h1". |
+| UPSTREAM_ERROR | An exchange rejected the request or could not be reached; the message includes the exchange's own error text | okx order book request for "NOPECOIN" failed: Instrument ID does not exist. |
+
+comparePrices and spreadAnalytics do not fail the whole query when one exchange fails. They return the venues that answered under tickers and list the others under errors { exchange message } with readable messages.
+
+Unknown symbol on one exchange:
+
+```graphql
+{ orderbook(exchange: okx, symbol: "NOPECOIN") { market } }
+```
+
+```json
+{
+  "errors": [
+    {
+      "message": "okx order book request for \"NOPECOIN\" failed: Instrument ID does not exist.",
+      "path": ["orderbook"],
+      "extensions": { "code": "UPSTREAM_ERROR" }
+    }
+  ],
+  "data": null
+}
+```
+
+Unknown Hyperliquid coin:
+
+```json
+{
+  "errors": [
+    {
+      "message": "Unknown Hyperliquid coin \"NOPECOIN\". Use a perpetual ticker such as BTC or kPEPE, a spot pair such as PURR/USDC or HYPE/USDC, a spot index such as @107, or a HIP-3 coin such as xyz:TSLA.",
+      "path": ["hyperliquidCandles"],
+      "extensions": { "code": "BAD_USER_INPUT" }
+    }
+  ],
+  "data": null
+}
+```
+
+## Example Responses
+
+Captured from public, read-only mainnet endpoints on 27 Dec 2026 at about 18:12 UK. Prices change constantly, so live responses will differ.
+
+comparePrices for BTC on four exchanges:
+
+```json
+{
+  "data": {
+    "comparePrices": {
+      "symbol": "BTC",
+      "crossExchangeSpreadBps": 6.75,
+      "bestBidExchange": "binance",
+      "bestBidPrice": 50198.73,
+      "bestAskExchange": "coinbase",
+      "bestAskPrice": 50164.86,
+      "tickers": [
+        { "exchange": "coinbase", "market": "BTC-USD", "midPrice": 50164.855, "spreadBps": 0.002 },
+        { "exchange": "hyperliquid", "market": "BTC-PERP", "midPrice": 50185.5, "spreadBps": 0.199 },
+        { "exchange": "okx", "market": "BTC-USDT", "midPrice": 50197.75, "spreadBps": 0.02 },
+        { "exchange": "binance", "market": "BTCUSDT", "midPrice": 50198.735, "spreadBps": 0.002 }
+      ],
+      "errors": []
+    }
+  }
+}
+```
+
+Hyperliquid order book for kPEPE, sent as orderbook(exchange: hyperliquid, symbol: "kPEPE", depth: 2):
+
+```json
+{
+  "data": {
+    "orderbook": {
+      "exchange": "hyperliquid",
+      "market": "kPEPE-PERP",
+      "symbol": "kPEPE",
+      "spreadBps": 2.595,
+      "bids": [{ "price": 0.003853, "size": 160404 }, { "price": 0.003852, "size": 3048116 }],
+      "asks": [{ "price": 0.003854, "size": 4643273 }, { "price": 0.003855, "size": 6353094 }]
+    }
+  }
+}
+```
+
+Hyperliquid spot order book, sent as orderbook(exchange: hyperliquid, symbol: "PURR/USDC", depth: 2):
+
+```json
+{
+  "data": {
+    "orderbook": {
+      "market": "PURR/USDC",
+      "symbol": "PURR/USDC",
+      "bids": [{ "price": 0.07649, "size": 1000 }, { "price": 0.076476, "size": 371 }],
+      "asks": [{ "price": 0.076661, "size": 652 }, { "price": 0.076707, "size": 2873 }]
+    }
+  }
+}
+```
+
+Hyperliquid perpetuals, including a k-prefixed coin and a HIP-3 market:
+
+```graphql
+{
+  hyperliquidPerps(coins: ["BTC", "kPEPE", "xyz:TSLA"]) {
+    coin markPrice oraclePrice fundingRateHourly fundingAprPercent openInterestUsd
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "hyperliquidPerps": [
+      { "coin": "BTC", "markPrice": 50185, "oraclePrice": 50197.1, "fundingRateHourly": 0.0000125, "fundingAprPercent": 10.95, "openInterestUsd": 2548786020.02 },
+      { "coin": "kPEPE", "markPrice": 0.003853, "oraclePrice": 0.003858, "fundingRateHourly": -0.0000671835, "fundingAprPercent": -58.8527, "openInterestUsd": 14891982.2 },
+      { "coin": "xyz:TSLA", "markPrice": 392.92, "oraclePrice": 392.72, "fundingRateHourly": 0.0000112187, "fundingAprPercent": 9.8276, "openInterestUsd": 55761992.28 }
+    ]
+  }
+}
+```
+
+Hyperliquid candles, sent as hyperliquidCandles(coin: "ETH", interval: M15, limit: 2). openTime is in milliseconds since the Unix epoch:
+
+```json
+{
+  "data": {
+    "hyperliquidCandles": [
+      { "openTime": 1798393500000, "open": 1597.8, "high": 1615, "low": 1597.6, "close": 1608.9, "volume": 13326.3012, "trades": 3276 },
+      { "openTime": 1798394400000, "open": 1609, "high": 1610.2, "low": 1605.2, "close": 1608.4, "volume": 6942.5623, "trades": 1987 }
+    ]
+  }
+}
+```
+
+Order book analytics, sent as orderbookAnalytics(exchange: binance, symbol: "BTC", depth: 10):
+
+```json
+{
+  "data": {
+    "orderbookAnalytics": {
+      "levelsUsed": 10,
+      "bidDepthUsd": 55303.95,
+      "askDepthUsd": 724448.48,
+      "imbalance": -0.8581,
+      "midPrice": 50198.735,
+      "spreadBps": 0.002,
+      "microPrice": 50198.7305
+    }
+  }
+}
+```
+
+Live SSE subscription, sent with curl as shown above using coins ["BTC", "kPEPE"]:
+
+```
+:
+event: next
+data: {"data":{"hyperliquidMid":[{"coin":"BTC","mid":50185.5,"updatedAt":"2026-12-27T18:12:26.639Z"},{"coin":"kPEPE","mid":0.003854,"updatedAt":"2026-12-27T18:12:26.639Z"}]}}
+```
+
+Health check:
+
+```bash
+curl http://127.0.0.1:4000/health
+```
+
+```json
+{ "ok": true, "endpoint": "/graphql", "exchanges": 10, "publicClientsCached": 10 }
+```
+
+## Deployment
+
+- The server is a plain Node.js HTTP process (Node.js 20 or newer). Build with npm run build, then run node dist/cli.js or npx crypto-graphql-api.
+- It binds to 127.0.0.1 by default. Use --host 0.0.0.0 (or HOST=0.0.0.0) inside a container, and set the port with --port or the PORT environment variable.
+- Run it under a process manager such as systemd, pm2 or a container restart policy. SIGINT and SIGTERM close the server cleanly.
+- Put a reverse proxy (nginx, Caddy or a cloud load balancer) in front for TLS. Subscriptions use Server-Sent Events, so disable response buffering on /graphql (for nginx, proxy_buffering off or the X-Accel-Buffering header) and allow long-lived connections.
+- CORS is off by default. If a browser app on another origin calls the API, allow that origin at the reverse proxy rather than enabling --cors, which allows any origin.
+- The server has no authentication or rate limiting. If it is reachable from the internet, add those at the proxy, and remember that each query fans out to public exchange endpoints that have their own rate limits.
+- Use GET /health for liveness checks.
+
+Example systemd unit:
+
+```ini
+[Service]
+WorkingDirectory=/opt/crypto-graphql-api
+ExecStart=/usr/bin/node dist/cli.js --port 4000 --host 127.0.0.1
+Restart=on-failure
+Environment=NODE_ENV=production
+```
+
+Example Dockerfile:
+
+```dockerfile
+FROM node:22-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+ENV HOST=0.0.0.0 PORT=4000
+EXPOSE 4000
+CMD ["node", "dist/cli.js"]
+```
+
+## Troubleshooting
+
+- **"Unexpected error."**: upgrade to the latest version. Earlier versions masked exchange errors; they now return the exchange's message with code UPSTREAM_ERROR.
+- **Unknown Hyperliquid coin**: check the exact market name. k-prefixed coins are lower-case k plus upper-case ticker (kPEPE, kSHIB, kBONK). Spot markets use BASE/QUOTE or @index, and HIP-3 markets use dex:COIN.
+- **PURR/USDC returned the PURR perpetual book**: fixed. PURR/USDC now returns the spot book, and PURR still returns the perpetual.
+- **hyperliquidPerps returned an empty list for a coin**: fixed. Unknown coins now return a BAD_USER_INPUT error that names the coin.
+- **Invalid symbol on another exchange**: use the base asset (BTC, ETH, SOL). A symbol that is not listed on that exchange returns the exchange's own message, such as "Invalid symbol." on Binance.
+- **Interval errors**: hyperliquidCandles takes the CandleInterval enum without quotes (M1, M5, M15, H1, H4, D1). hyperliquidCandleAnalytics takes a String, so quote it ("H1" or "h1").
+- **Subscription returns no events**: check that the request sends accept: text/event-stream, and that no proxy buffers the response. Unknown coins fail immediately with BAD_USER_INPUT.
+- **Browser calls fail with a CORS error**: the API and the page are on different origins. Allow the page origin at your reverse proxy, or use --cors for local development.
+- **Port already in use**: start with --port 4100 or another free port.
+- **Timeouts or network errors**: the host must be able to reach the public exchange APIs. Check outbound firewall rules and DNS. npm run smoke checks all 10 exchanges live.
 
 ## Security
 
