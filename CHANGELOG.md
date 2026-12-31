@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the `hyperliquidFundingHistory` query for paginated historical Hyperliquid and HIP-3 perpetual funding, with cumulative, average and daily statistics.
+
 - Hyperliquid symbols and coins are resolved through the @siebly/hyperliquid-api nameToCoin() helper on orderbook and orderbookAnalytics (exchange hyperliquid), hyperliquidCandles, hyperliquidCandleAnalytics, hyperliquidPerps and the hyperliquidMid subscription. kPEPE, KPEPE and kpepe resolve to kPEPE, PURR/USDC returns the PURR spot book instead of the PURR perpetual, HYPE/USDC and @107 load the HYPE spot market, and HIP-3 coins such as xyz:TSLA load. Responses report the resolved coin. BTC-PERP and BTC-USDT still resolve to BTC.
 - Unknown Hyperliquid coins now return a GraphQL error with BAD_USER_INPUT that names the coin, instead of "Unexpected error.", an empty hyperliquidPerps list, or a subscription that opened and never emitted. hyperliquidPerps returns a clear error when asked for a spot market such as PURR/USDC.
 - hyperliquidPerps looks up HIP-3 perpetuals on their own DEX. When no coins are given, hyperliquidFundingRankings ranks active perpetuals on the default DEX and the HIP-3 builder DEXes and leaves out delisted markets.

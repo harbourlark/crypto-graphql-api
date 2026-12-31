@@ -14,6 +14,7 @@ import {
   fetchOrderBook,
 } from './exchanges.js';
 import { resolveHyperliquidCoin, resolveHyperliquidCoins } from './hyperliquid.js';
+import { fetchHyperliquidFundingHistory, type FundingHistoryInput } from './funding-history.js';
 import { streamHyperliquidMids } from './stream.js';
 import {
   CANDLE_LIMIT_RANGE,
@@ -221,6 +222,37 @@ export const typeDefs = /* GraphQL */ `
     rangePercent: Float
   }
 
+  type HyperliquidFundingPoint {
+    time: Float!
+    timestamp: String!
+    fundingRateHourly: Float!
+    premium: Float
+  }
+
+  type HyperliquidDailyFunding {
+    date: String!
+    count: Int!
+    cumulativeFundingPercent: Float!
+    averageFundingRateHourly: Float!
+  }
+
+  type HyperliquidFundingHistory {
+    coin: String!
+    startTime: Float!
+    endTime: Float!
+    count: Int!
+    cumulativeFundingPercent: Float
+    averageFundingRateHourly: Float
+    averageFundingAprPercent: Float
+    minimumFundingRateHourly: Float
+    maximumFundingRateHourly: Float
+    positiveCount: Int!
+    negativeCount: Int!
+    zeroCount: Int!
+    daily: [HyperliquidDailyFunding!]!
+    points: [HyperliquidFundingPoint!]!
+  }
+
   type Query {
     exchanges: [ExchangeInfo!]!
     comparePrices(symbol: String!, exchanges: [ExchangeId!]): ComparePricesResult!
@@ -232,6 +264,7 @@ export const typeDefs = /* GraphQL */ `
     orderbookAnalytics(exchange: ExchangeId!, symbol: String!, depth: Int = 10): OrderBookImbalance!
     hyperliquidFundingRankings(limit: Int = 5): FundingExtremesRanking!
     hyperliquidCandleAnalytics(coin: String!, interval: String = "H1", limit: Int = 24): CandleAnalytics!
+    hyperliquidFundingHistory(coins: [String!] = ["BTC"], days: Int = 7, endTime: Float): [HyperliquidFundingHistory!]!
   }
 
   type Subscription {
@@ -270,6 +303,7 @@ export const schema = createSchema({
             'limit',
           ),
         ),
+      hyperliquidFundingHistory: (_parent, args: FundingHistoryInput) => fetchHyperliquidFundingHistory(args),
       hyperliquidAccount: (_parent, args: { address: string }) =>
         fetchHyperliquidAccount(validateEvmAddress(args.address)),
       spreadAnalytics: async (

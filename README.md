@@ -194,6 +194,7 @@ type Query {
   orderbookAnalytics(exchange: ExchangeId!, symbol: String!, depth: Int = 10): OrderBookImbalance!
   hyperliquidFundingRankings(limit: Int = 5): FundingExtremesRanking!
   hyperliquidCandleAnalytics(coin: String!, interval: String = "H1", limit: Int = 24): CandleAnalytics!
+  hyperliquidFundingHistory(coins: [String!] = ["BTC"], days: Int = 7, endTime: Float): [HyperliquidFundingHistory!]!
 }
 
 type Subscription {
@@ -261,6 +262,26 @@ query HyperliquidSnapshot {
   }
 }
 ```
+
+### Hyperliquid historical funding rates
+
+```graphql
+query FundingHistory {
+  hyperliquidFundingHistory(coins: ["BTC", "ETH", "kPEPE", "xyz:TSLA"], days: 30) {
+    coin
+    count
+    cumulativeFundingPercent
+    averageFundingAprPercent
+    positiveCount
+    negativeCount
+    daily { date count cumulativeFundingPercent }
+  }
+}
+```
+
+Returns historical hourly funding for Hyperliquid perpetual markets, including HIP-3 markets, using `getFundingHistory()` from `@siebly/hyperliquid-api`. The default window is the last seven days. `days` accepts 1 to 90, with up to 10 coins and 180 coin-days per query. Set `endTime` to a Unix timestamp in milliseconds to query an earlier period.
+
+Longer windows are retrieved in 20-day chunks. Cumulative funding is the uncompounded sum of the returned funding rates, expressed as a percentage. Daily groups use UTC dates; the first and last day of a window may be partial. Request `points` to include every individual funding record.
 
 ### Validation error example
 

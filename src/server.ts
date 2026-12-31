@@ -20,6 +20,11 @@ const DEFAULT_QUERY = `query MarketOverview {
       latencyMs
     }
   }
+  hyperliquidFundingHistory(coins: ["BTC", "HYPE"], days: 7) {
+    coin
+    cumulativeFundingPercent
+    averageFundingAprPercent
+  }
   hyperliquidPerps(coins: ["BTC", "ETH", "SOL", "HYPE"]) {
     coin
     markPrice

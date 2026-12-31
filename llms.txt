@@ -112,3 +112,5 @@ Public market and account-state reads require no API keys or private keys. Whene
 - Siebly Docs llms.txt: https://docs.siebly.com/llms.txt
 - Siebly Website: https://siebly.io and https://siebly.com
 - Full README: https://github.com/harbourlark/crypto-graphql-api#readme
+
+- hyperliquidFundingHistory(coins: [String!] = ["BTC"], days: Int = 7, endTime: Float): historical hourly Hyperliquid and HIP-3 funding, cumulative and average rates, daily UTC summaries and individual points. 1 to 90 days, up to 10 coins and 180 coin-days.
