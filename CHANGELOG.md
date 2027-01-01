@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the `hyperliquidPortfolio` query for read-only Spot balances valued in USDC, default and HIP-3 perpetual accounts, position exposure, distance to liquidation and optional open orders, with partial results when an upstream request fails.
+
 - Added the `hyperliquidFundingHistory` query for paginated historical Hyperliquid and HIP-3 perpetual funding, with cumulative, average and daily statistics.
 
 - Hyperliquid symbols and coins are resolved through the @siebly/hyperliquid-api nameToCoin() helper on orderbook and orderbookAnalytics (exchange hyperliquid), hyperliquidCandles, hyperliquidCandleAnalytics, hyperliquidPerps and the hyperliquidMid subscription. kPEPE, KPEPE and kpepe resolve to kPEPE, PURR/USDC returns the PURR spot book instead of the PURR perpetual, HYPE/USDC and @107 load the HYPE spot market, and HIP-3 coins such as xyz:TSLA load. Responses report the resolved coin. BTC-PERP and BTC-USDT still resolve to BTC.

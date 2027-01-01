@@ -17,6 +17,7 @@ One GraphQL endpoint gives you the Hyperliquid API, the Binance API and eight mo
 - **Normalised L2 order books** (`orderbook`) with bid/ask levels, spread in bps and top-N USD depth.
 - **Market analytics queries** (`spreadAnalytics`, `orderbookAnalytics`, `hyperliquidFundingRankings`, `hyperliquidCandleAnalytics`) computed by pure, zero-network helpers that are also published as the `crypto-graphql-api/analytics` subpath.
 - **Hyperliquid perpetuals** (`hyperliquidPerps`, `hyperliquidCandles`, `hyperliquidAccount`): mark and oracle prices, hourly and annualised funding, open interest, 24h volume, candles and read-only vault or wallet margin and positions.
+- **Hyperliquid portfolios** (`hyperliquidPortfolio`): Spot balances valued in USDC, default and HIP-3 perpetual positions, exposure, margin and optional open orders.
 - **Live SSE subscriptions** (`subscription { hyperliquidMid }`) backed by `@siebly/hyperliquid-api` WebSockets, torn down automatically when the client disconnects.
 - **Lazy client cache**: one public Siebly REST client per exchange, created on first use and reused by every later request.
 - **Strict input validation**: symbols, coins, exchange lists, depth and limit ranges, candle intervals and EVM addresses are checked and deduplicated, and invalid input returns a GraphQL error with `extensions.code = "BAD_USER_INPUT"`.
@@ -194,6 +195,7 @@ type Query {
   orderbookAnalytics(exchange: ExchangeId!, symbol: String!, depth: Int = 10): OrderBookImbalance!
   hyperliquidFundingRankings(limit: Int = 5): FundingExtremesRanking!
   hyperliquidCandleAnalytics(coin: String!, interval: String = "H1", limit: Int = 24): CandleAnalytics!
+  hyperliquidPortfolio(address: String!, hip3Dexs: [String!], includeOpenOrders: Boolean = false): HyperliquidPortfolio!
   hyperliquidFundingHistory(coins: [String!] = ["BTC"], days: Int = 7, endTime: Float): [HyperliquidFundingHistory!]!
 }
 
@@ -282,6 +284,53 @@ query FundingHistory {
 Returns historical hourly funding for Hyperliquid perpetual markets, including HIP-3 markets, using `getFundingHistory()` from `@siebly/hyperliquid-api`. The default window is the last seven days. `days` accepts 1 to 90, with up to 10 coins and 180 coin-days per query. Set `endTime` to a Unix timestamp in milliseconds to query an earlier period.
 
 Longer windows are retrieved in 20-day chunks. Cumulative funding is the uncompounded sum of the returned funding rates, expressed as a percentage. Daily groups use UTC dates; the first and last day of a window may be partial. Request `points` to include every individual funding record.
+
+### Hyperliquid Spot, perpetual and HIP-3 portfolio
+
+Read a public wallet's Spot balances and perpetual accounts in one query with `hyperliquidPortfolio`, using `@siebly/hyperliquid-api` from [Siebly](https://siebly.com/). No API key is required.
+
+```graphql
+query Portfolio {
+  hyperliquidPortfolio(
+    address: "0xdfc24b077bc1425ad1dea75bcb6f8158e10df303"
+    hip3Dexs: ["xyz"]
+    includeOpenOrders: true
+  ) {
+    accountMode
+    complete
+    spot {
+      pricedValueUsdc
+      unpricedTokens
+      balances { coin total held available priceUsdc valueUsdc priceSource }
+    }
+    perpetuals {
+      dex
+      account {
+        collateral
+        accountValue
+        accountValueUsdc
+        marginUsed
+        grossExposure
+        netExposure
+        positions { coin side size entryPrice markPrice liquidationPrice distanceToLiquidationPercent }
+      }
+      openOrders { orderId parentOrderId coin side orderType remainingSize limitPrice triggerPrice }
+    }
+    estimatedTotalValueUsdc
+    errors { section message }
+    warnings
+  }
+}
+```
+
+- The default perpetual DEX is always included and has `dex: null`. Omit `hip3Dexs` to include every HIP-3 DEX (up to 20), or pass an empty list to read only Spot and the default perpetual DEX. The default DEX also returns Spot orders when `includeOpenOrders` is `true`.
+- Spot tokens are valued through direct USDC markets or through up to four markets. `priceSource` is `USDC`, `DIRECT` or `ROUTED`. USDC is valued at one. Unpriced tokens are listed and excluded from `pricedValueUsdc`.
+- Each perpetual account reports its own collateral token. Position exposure is expressed in the units reported by Hyperliquid and is summarised separately for each DEX.
+- `estimatedTotalValueUsdc` is the estimated total of Spot and perpetual accounts, excluding staking and vault deposits held outside those balances. It is returned only for `default` and `disabled` account modes when the full portfolio is complete and priced. Unified accounts and portfolio margin accounts share collateral, so their values remain separate.
+- If part of the request fails, `complete` is `false` and `errors` identifies the affected section. Other sections remain available. The underlying requests are not an atomic snapshot.
+- To use the same data without GraphQL, import `fetchHyperliquidPortfolio` from `crypto-graphql-api`. Passing a `RestClient` configured for Testnet reads Testnet accounts.
+
+See the [Hyperliquid SDK documentation](https://docs.siebly.com/hyperliquid/) and the [@siebly/hyperliquid-api package](https://www.npmjs.com/package/@siebly/hyperliquid-api). If you extend this read-only service to use private keys or signing, apply strict IP whitelists and the minimum API key or API wallet permissions required.
 
 ### Validation error example
 

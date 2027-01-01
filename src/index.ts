@@ -23,6 +23,13 @@ export {
   fetchHyperliquidCandles,
   fetchHyperliquidAccount,
 } from './exchanges.js';
+export {
+  fetchHyperliquidPortfolio,
+  buildSpotPrices,
+  type PortfolioClient,
+  type PortfolioInput,
+  type HyperliquidPortfolio,
+} from './portfolio.js';
 export { streamHyperliquidMids } from './stream.js';
 export {
   getPublicClient,

@@ -15,6 +15,7 @@ import {
 } from './exchanges.js';
 import { resolveHyperliquidCoin, resolveHyperliquidCoins } from './hyperliquid.js';
 import { fetchHyperliquidFundingHistory, type FundingHistoryInput } from './funding-history.js';
+import { fetchHyperliquidPortfolio, type PortfolioInput } from './portfolio.js';
 import { streamHyperliquidMids } from './stream.js';
 import {
   CANDLE_LIMIT_RANGE,
@@ -253,6 +254,103 @@ export const typeDefs = /* GraphQL */ `
     points: [HyperliquidFundingPoint!]!
   }
 
+  type HyperliquidSpotBalance {
+    token: Int!
+    coin: String!
+    total: Float!
+    held: Float!
+    available: Float!
+    availableAfterMaintenance: Float
+    entryNotional: Float!
+    priceUsdc: Float
+    valueUsdc: Float
+    priceSource: String
+  }
+
+  type HyperliquidSpotPortfolio {
+    balances: [HyperliquidSpotBalance!]!
+    pricedValueUsdc: Float!
+    unpricedTokens: [String!]!
+  }
+
+  type HyperliquidPortfolioPosition {
+    coin: String!
+    side: String!
+    size: Float!
+    entryPrice: Float
+    markPrice: Float
+    liquidationPrice: Float
+    distanceToLiquidationPercent: Float
+    positionValue: Float!
+    unrealizedPnl: Float!
+    marginUsed: Float!
+    leverage: Float!
+    leverageType: String!
+    fundingSinceOpen: Float!
+    returnOnEquityPercent: Float!
+  }
+
+  type HyperliquidPerpetualPortfolio {
+    collateralToken: Int
+    collateral: String
+    accountValue: Float!
+    accountValueUsdc: Float
+    marginUsed: Float!
+    crossMaintenanceMarginUsed: Float!
+    withdrawable: Float!
+    marginUsagePercent: Float
+    longExposure: Float!
+    shortExposure: Float!
+    grossExposure: Float!
+    netExposure: Float!
+    unrealizedPnl: Float!
+    updatedAt: String!
+    positions: [HyperliquidPortfolioPosition!]!
+  }
+
+  type HyperliquidPortfolioOrder {
+    orderId: String!
+    parentOrderId: String
+    clientOrderId: String
+    coin: String!
+    side: String!
+    orderType: String!
+    limitPrice: Float
+    remainingSize: Float!
+    originalSize: Float!
+    reduceOnly: Boolean!
+    isTrigger: Boolean!
+    isPositionTpsl: Boolean!
+    triggerPrice: Float
+    triggerCondition: String
+    timeInForce: String
+    createdAt: String!
+  }
+
+  type HyperliquidDexPortfolio {
+    dex: String
+    account: HyperliquidPerpetualPortfolio
+    openOrders: [HyperliquidPortfolioOrder!]
+  }
+
+  type HyperliquidPortfolioError {
+    section: String!
+    message: String!
+  }
+
+  type HyperliquidPortfolio {
+    address: String!
+    accountMode: String
+    sharedCollateral: Boolean
+    complete: Boolean!
+    spot: HyperliquidSpotPortfolio
+    perpetuals: [HyperliquidDexPortfolio!]!
+    estimatedTotalValueUsdc: Float
+    errors: [HyperliquidPortfolioError!]!
+    warnings: [String!]!
+    fetchedAt: String!
+  }
+
   type Query {
     exchanges: [ExchangeInfo!]!
     comparePrices(symbol: String!, exchanges: [ExchangeId!]): ComparePricesResult!
@@ -264,6 +362,7 @@ export const typeDefs = /* GraphQL */ `
     orderbookAnalytics(exchange: ExchangeId!, symbol: String!, depth: Int = 10): OrderBookImbalance!
     hyperliquidFundingRankings(limit: Int = 5): FundingExtremesRanking!
     hyperliquidCandleAnalytics(coin: String!, interval: String = "H1", limit: Int = 24): CandleAnalytics!
+    hyperliquidPortfolio(address: String!, hip3Dexs: [String!], includeOpenOrders: Boolean = false): HyperliquidPortfolio!
     hyperliquidFundingHistory(coins: [String!] = ["BTC"], days: Int = 7, endTime: Float): [HyperliquidFundingHistory!]!
   }
 
@@ -303,6 +402,7 @@ export const schema = createSchema({
             'limit',
           ),
         ),
+      hyperliquidPortfolio: (_parent, args: PortfolioInput) => fetchHyperliquidPortfolio(args),
       hyperliquidFundingHistory: (_parent, args: FundingHistoryInput) => fetchHyperliquidFundingHistory(args),
       hyperliquidAccount: (_parent, args: { address: string }) =>
         fetchHyperliquidAccount(validateEvmAddress(args.address)),
